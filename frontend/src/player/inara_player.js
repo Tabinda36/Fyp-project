@@ -648,7 +648,11 @@ class LecturePlayer {
 
     renderSlide(idx) {
         if (!this.slidesList || this.slidesList.length === 0) return;
-        const slide = this.slidesList[idx] || {};
+        const rawSlide = this.slidesList[idx] || {};
+        // Slide text is data, never markup.
+        const slide = JSON.parse(JSON.stringify(rawSlide, (key, value) => (typeof value === 'string'
+            ? value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+            : value)));
         const type = slide.type || 'cover';
 
         let html = '';
@@ -826,7 +830,7 @@ class LecturePlayer {
 
         // Update live caption
         if (this.captionText) {
-            const narration = slide.narration || `Lecture content for slide ${idx + 1}.`;
+            const narration = rawSlide.narration || `Lecture content for slide ${idx + 1}.`;
             this.captionText.innerText = narration;
         }
 

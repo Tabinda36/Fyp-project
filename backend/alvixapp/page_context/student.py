@@ -8,6 +8,8 @@ business logic lives in exactly one place.
 
 import logging
 
+from django.utils.dateparse import parse_date
+
 from django.conf import settings
 
 from ..certificate_service import calculate_course_performance, update_or_create_student_certificate
@@ -199,6 +201,13 @@ def save_student_assessment(request, form, profile_obj, is_retake):
 # ---------------------------------------------------------------------------
 # Profile
 # ---------------------------------------------------------------------------
+def valid_date(value):
+    try:
+        return parse_date(str(value)) is not None
+    except ValueError:  # e.g. 2020-02-31
+        return False
+
+
 def save_profile(request, data, files):
     """POST branch of the profile view.
 
@@ -221,6 +230,8 @@ def save_profile(request, data, files):
             raise UploadRejected("An account with this email already exists.")
     if files.get("profile_picture"):
         validate_image(files["profile_picture"])
+    if data.get("dob") and not valid_date(data.get("dob")):
+        raise UploadRejected("Please enter a valid date of birth.")
 
     profile_obj, _ = Profile.objects.get_or_create(user=request.user)
 

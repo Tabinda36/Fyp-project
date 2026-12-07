@@ -2,6 +2,7 @@ import os
 import re
 import json
 import logging
+from html import escape
 from django.conf import settings
 from google import genai
 from google.genai import types
@@ -171,6 +172,7 @@ CURATED_FALLBACK_CURRICULUMS = {
 
 def format_curriculum_html(overview, topics, takeaway):
     """Formats lesson curriculum into clean, professional, and visually attractive HTML."""
+    overview, takeaway = escape(str(overview)), escape(str(takeaway))
     topics_html = ""
     for item in topics:
         if isinstance(item, (list, tuple)) and len(item) >= 2:
@@ -181,6 +183,7 @@ def format_curriculum_html(overview, topics, takeaway):
         else:
             name = "Key Concept"
             desc = str(item)
+        name, desc = escape(str(name)), escape(str(desc))
         topics_html += (
             f'<li class="mb-2 text-secondary">'
             f'<i class="bi bi-arrow-right-short text-success fw-bold fs-6 me-1"></i>'
@@ -401,7 +404,7 @@ def generate_course_with_gemini(admin_course, user, level='Beginner', pace='Stan
     Generates an exceptional, visually structured 7-day curriculum directly tailored to admin_course.
     Saves into GeneratedCourse and DailyLesson models.
     """
-    from .models import GeneratedCourse, DailyLesson, StudentCourse
+    from .models import GeneratedCourse, DailyLesson, LessonTask, StudentCourse
 
     course_title = admin_course.title.strip()
     slug_val = admin_course.slug or course_title.lower().replace(' ', '-')
@@ -461,7 +464,10 @@ def generate_course_with_gemini(admin_course, user, level='Beginner', pace='Stan
                 f"   - \"title\": string (e.g. \"Day 1: Foundations of {course_title}\")\n"
                 f"   - \"overview\": string (crisp 1-2 sentence overview of what is mastered today in {course_title})\n"
                 "   - \"topics\": array of 3 to 4 objects, each with \"name\" (short topic title) and \"summary\" (concise 1-sentence technical explanation)\n"
-                f"   - \"takeaway\": string (actionable hands-on task or build step for this day in {course_title})\n\n"
+                f"   - \"takeaway\": string (actionable hands-on task or build step for this day in {course_title})\n"
+                "   - \"assignment\": string (the assignment question for this day)\n"
+                "   - \"quiz\": array of 3 multiple-choice questions, each with \"question\", \"options\" "
+                "(4 strings), \"correct_answer\" (0-3 index) and \"explanation\"\n\n"
                 "Return strictly a valid JSON array without markdown code blocks:\n"
                 "[\n"
                 "  {\n"
@@ -511,7 +517,10 @@ def generate_course_with_gemini(admin_course, user, level='Beginner', pace='Stan
                     lessons_data.append({
                         'day_number': day_num,
                         'title': title,
-                        'content': content_html
+                        'content': content_html,
+                        'assignment': str(item.get('assignment') or '').strip(),
+                        'quiz': [q for q in item.get('quiz') or []
+                                 if isinstance(q, dict) and q.get('question') and len(q.get('options') or []) >= 2],
                     })
         except Exception as e:
             logger.warning(f"Gemini API course generation failed: {e}. Utilizing dynamic fallback.")
@@ -544,7 +553,7 @@ def generate_course_with_gemini(admin_course, user, level='Beginner', pace='Stan
     # Save to DailyLesson records
     # Update day by day: deleting lessons would also delete the student's submissions.
     for idx, item in enumerate(lessons_data, start=1):
-        DailyLesson.objects.update_or_create(
+        lesson, _ = DailyLesson.objects.update_or_create(
             generated_course=gen_course,
             day_number=item.get('day_number', idx),
             defaults={
@@ -555,6 +564,9 @@ def generate_course_with_gemini(admin_course, user, level='Beginner', pace='Stan
                 'is_unlocked': True,  # every day of the plan is open (owner request)
             }
         )
+        if item.get('assignment') and item.get('quiz'):
+            LessonTask.objects.update_or_create(lesson=lesson, defaults={
+                'assignment_question': item['assignment'], 'assignment_data': {}, 'quiz_data': item['quiz']})
 
     return gen_course
 
@@ -755,6 +767,18 @@ def neutral_assignment_and_quiz(course_title, topic_title):
                     "Copying another student's notes", "Skipping the practice work"],
         'correct_answer': 0,
         'explanation': "Understanding means you can explain and apply the idea.",
+    }, {
+        'question': f"Which is the best way to practise '{topic_title}'?",
+        'options': ["Apply it to a real example and check the result", "Read the title again",
+                    "Wait until the last day", "Submit an empty file"],
+        'correct_answer': 0,
+        'explanation': "Applying an idea shows where your understanding is weak.",
+    }, {
+        'question': f"What should you do when part of '{topic_title}' is unclear?",
+        'options': ["Review the lecture and ask a question", "Guess and move on",
+                    "Copy an answer", "Skip the whole course"],
+        'correct_answer': 0,
+        'explanation': "Clearing doubts early makes later topics easier.",
     }]
     return assignment, quiz
 
@@ -1224,17 +1248,18 @@ def generate_level_content_and_plan_with_ai(admin_course, level_name='Beginner',
                     assign = item.get('assignment', f"Implement solution for {d_title}.")
                     qz = item.get('quiz', [])
                     if isinstance(qz, list) and len(qz) >= 1:
+                        d_title, t_title = str(d_title).replace('<', '(').replace('>', ')'), str(t_title)
                         content_html = (
                             f"<div class='curriculum-lesson-body'>"
                             f"  <div class='alert alert-success border-0 mb-3' style='background: rgba(6, 78, 59, 0.08); border-left: 4px solid #064E3B !important;'>"
                             f"    <span class='badge bg-success mb-2'>Day {d_num} of {total_days} &bull; {norm_type} Track</span>"
-                            f"    <h5 class='fw-bold mb-1 text-success'>{d_title}</h5>"
-                            f"    <p class='small text-muted mb-0'><i class='bi bi-bookmark-fill text-warning me-1'></i>Topic: {t_title}</p>"
+                            f"    <h5 class='fw-bold mb-1 text-success'>{escape(d_title)}</h5>"
+                            f"    <p class='small text-muted mb-0'><i class='bi bi-bookmark-fill text-warning me-1'></i>Topic: {escape(t_title)}</p>"
                             f"  </div>"
-                            f"  <p class='text-secondary' style='line-height: 1.6;'>{ov}</p>"
+                            f"  <p class='text-secondary' style='line-height: 1.6;'>{escape(str(ov))}</p>"
                             f"  <div class='p-3 rounded-3 mt-3' style='background: rgba(212, 175, 55, 0.1); border-left: 3px solid #d4af37;'>"
                             f"    <strong class='text-success'><i class='bi bi-lightning-charge-fill text-warning me-1'></i>Practical Takeaway:</strong> "
-                            f"    <span class='small text-dark'>{tk}</span>"
+                            f"    <span class='small text-dark'>{escape(str(tk))}</span>"
                             f"  </div>"
                             f"</div>"
                         )

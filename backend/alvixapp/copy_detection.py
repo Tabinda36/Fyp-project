@@ -79,7 +79,9 @@ def compute_peer_similarity(submission_text: str, current_user, lesson) -> float
 
     # Find peer submissions for this day
     peers = AssignmentSubmission.objects.filter(
-        lesson__day_number=lesson.day_number
+        lesson__day_number=lesson.day_number,
+        lesson__generated_course__admin_course=(
+            lesson.generated_course.admin_course if lesson.generated_course else None),
     ).exclude(user=current_user)
 
     max_sim = 0.0

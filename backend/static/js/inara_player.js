@@ -641,7 +641,11 @@ class LecturePlayer {
 
     renderSlide(idx) {
         if (!this.slidesList || this.slidesList.length === 0) return;
-        const slide = this.slidesList[idx] || {};
+        const rawSlide = this.slidesList[idx] || {};
+        // Slide text is data, never markup.
+        const slide = JSON.parse(JSON.stringify(rawSlide, (key, value) => (typeof value === 'string'
+            ? value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+            : value)));
         const type = slide.type || 'cover';
 
         let html = '';
@@ -724,7 +728,7 @@ class LecturePlayer {
                         </div>
                     </div>
                     <div class="text-muted small pt-2 border-top d-flex justify-content-between">
-                        <span>Day ${this.dayNum}: ${this.lessonTitle}</span>
+                        <span>Day ${this.dayNum}: ${this.lessonTitle.replace(/^Day \d+:\s*/i, '')}</span>
                         <span>ALVIX Academic Curriculum</span>
                     </div>
                 </div>
@@ -819,7 +823,7 @@ class LecturePlayer {
 
         // Update live caption
         if (this.captionText) {
-            const narration = slide.narration || `Lecture content for slide ${idx + 1}.`;
+            const narration = rawSlide.narration || `Lecture content for slide ${idx + 1}.`;
             this.captionText.innerText = narration;
         }
 
@@ -1301,7 +1305,6 @@ class LecturePlayer {
 
         this.watchTimeInterval = setInterval(() => {
             const isTabVisible = document.visibilityState === 'visible' && !document.hidden;
-            const isUserActive = (Date.now() - this.lastActivityTime) < INACTIVITY_THRESHOLD_MS;
             const isVoiceSpeaking = this.isPlaying && !this.isMuted && (
                 (this.lectureAudio && !this.lectureAudio.paused && !this.lectureAudio.ended) ||
                 (window.speechSynthesis && window.speechSynthesis.speaking && !window.speechSynthesis.paused) ||
@@ -1309,7 +1312,7 @@ class LecturePlayer {
             );
 
             // Verified counting: only when tab visible + user active + narration actively playing
-            if (isTabVisible && isUserActive && isVoiceSpeaking) {
+            if (isTabVisible && isVoiceSpeaking) {
                 this.accumulatedWatchSec += 1;
 
                 if (this.accumulatedWatchSec >= 5 && this.watchTimeUrl) {

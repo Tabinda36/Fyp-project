@@ -152,6 +152,12 @@ def mainpage(request):
 
 def login_view(request):
     if request.method == "POST":
+        from .api.auth import LoginThrottle
+        if not LoginThrottle().allow_request(request, None):
+            return render(request, "main_front/login.html", {
+                "error": "Too many attempts. Please wait a minute and try again."
+            }, status=429)
+
         email_input = (request.POST.get("email") or "").strip()
         password = request.POST.get("password")
 
@@ -1190,11 +1196,9 @@ def record_lesson_watch_time(request, lesson_id):
         return JsonResponse({'error': 'Unauthorized'}, status=403)
 
     try:
-        data = json.loads(request.body.decode('utf-8'))
-    except Exception:
-        data = {}
-
-    delta = int(data.get('seconds', 5))
+        delta = int(json.loads(request.body.decode('utf-8')).get('seconds', 5))
+    except (ValueError, TypeError, AttributeError):
+        delta = 5
     delta = max(1, min(delta, 30))  # Anti-tampering cap
     now = timezone.now()
     # Never credit more time than has really passed since the previous ping.

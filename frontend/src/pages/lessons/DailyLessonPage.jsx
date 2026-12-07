@@ -258,7 +258,7 @@ const LessonPlayer = memo(function LessonPlayer({ data }) {
             <i className="bi bi-mortarboard-fill me-1"></i> COURSE: {data.course_title}
           </span>
           <h2 className="fw-bold mb-0 mt-1" style={{ color: '#01411C' }}>
-            <span className="badge golden-badge me-2 fs-6">Day {lesson.day_number}</span>{lesson.title}
+            <span className="badge golden-badge me-2 fs-6">Day {lesson.day_number}</span>{lesson.title.replace(/^Day \d+:\s*/i, '')}
           </h2>
         </div>
         <div className="mt-2 mt-md-0 d-flex flex-wrap gap-2 align-items-center">
@@ -426,7 +426,7 @@ const LessonPlayer = memo(function LessonPlayer({ data }) {
 
                   {/* Lesson Title & Course Track */}
                   <h3 className="fw-bold text-white mb-1" style={{ textShadow: '0 2px 10px rgba(0,0,0,0.6)' }}>
-                    Day {lesson.day_number}: {lesson.title}
+                    Day {lesson.day_number}: {lesson.title.replace(/^Day \d+:\s*/i, '')}
                   </h3>
                   <p className="text-white-50 small mb-3">
                     {data.course_title} &bull; Masterclass Lecture

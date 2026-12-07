@@ -14,7 +14,10 @@ from django.conf import settings
 from django.db import transaction
 from django.utils.text import slugify
 from django.contrib.auth.models import User
-from .models import AdminCourse, CourseLevel, GeneratedCourse, DailyLesson, LessonTask, PresentationSlide
+from .models import (
+    AdminCourse, AssignmentSubmission, CourseLevel, DailyLesson, GeneratedCourse, LessonTask,
+    PresentationSlide, QuizSubmission,
+)
 from .ppt_generator import enrich_lecture_with_narrations
 
 logger = logging.getLogger(__name__)
@@ -260,8 +263,8 @@ def sync_student_lessons_from_canonical(gen_course):
         'Mixed': 12,
     })
     expected_count = durations.get(norm_type, 12)
-    if canonical_count == 0 or canonical_count != expected_count:
-        create_course_tiers_and_curriculum(course_level.parent_course, force=True)
+    if canonical_count < expected_count:
+        create_course_tiers_and_curriculum(course_level.parent_course)
         canonical_lessons = DailyLesson.objects.filter(
             course_level=course_level,
             generated_course__isnull=True
@@ -274,86 +277,88 @@ def sync_student_lessons_from_canonical(gen_course):
     gen_course.save(update_fields=['content_topics', 'course_type'])
 
     existing_student_lessons = DailyLesson.objects.filter(generated_course=gen_course).order_by('day_number')
-    if existing_student_lessons.count() < canonical_count:
-        completed_days = set(existing_student_lessons.filter(is_completed=True).values_list('day_number', flat=True))
-        existing_student_lessons.delete()
+    # Add only the days the student does not have yet: existing lessons carry their progress.
+    have = set(existing_student_lessons.values_list('day_number', flat=True))
+    for canonical in [c for c in canonical_lessons if c.day_number not in have]:
+        video_url_val = canonical.video_url
+        cloned_lesson = DailyLesson.objects.create(
+            generated_course=gen_course,
+            course_level=course_level,
+            module=canonical.module,
+            academic_lesson=canonical.academic_lesson,
+            day_number=canonical.day_number,
+            title=canonical.title,
+            content=canonical.content,
+            video_url=video_url_val,
+            ppt_file=canonical.ppt_file,
+            is_unlocked=True,  # every day of the plan is open (owner request)
+            is_completed=False,
+            presentation_data=canonical.presentation_data
+        )
 
-        for canonical in canonical_lessons:
-            video_url_val = canonical.video_url
-            cloned_lesson = DailyLesson.objects.create(
-                generated_course=gen_course,
+        # Clone PresentationSlide records for student lesson
+        for can_slide in PresentationSlide.objects.filter(daily_lesson=canonical):
+            PresentationSlide.objects.create(
+                daily_lesson=cloned_lesson,
                 course_level=course_level,
-                module=canonical.module,
-                academic_lesson=canonical.academic_lesson,
-                day_number=canonical.day_number,
-                title=canonical.title,
-                content=canonical.content,
-                video_url=video_url_val,
-                ppt_file=canonical.ppt_file,
-                is_unlocked=True,  # every day of the plan is open (owner request)
-                is_completed=(canonical.day_number in completed_days),
-                presentation_data=canonical.presentation_data
+                slide_number=can_slide.slide_number,
+                title=can_slide.title,
+                bullet_points=can_slide.bullet_points,
+                speaker_notes=can_slide.speaker_notes,
+                code_snippet=can_slide.code_snippet,
+                diagram_or_visual=can_slide.diagram_or_visual,
+                slide_category=can_slide.slide_category,
+                slide_text=can_slide.slide_text,
+                explanation=can_slide.explanation,
+                audio_file=can_slide.audio_file,
             )
 
-            # Clone PresentationSlide records for student lesson
-            for can_slide in PresentationSlide.objects.filter(daily_lesson=canonical):
-                PresentationSlide.objects.create(
-                    daily_lesson=cloned_lesson,
-                    course_level=course_level,
-                    slide_number=can_slide.slide_number,
-                    title=can_slide.title,
-                    bullet_points=can_slide.bullet_points,
-                    speaker_notes=can_slide.speaker_notes,
-                    code_snippet=can_slide.code_snippet,
-                    diagram_or_visual=can_slide.diagram_or_visual,
-                    slide_category=can_slide.slide_category,
-                    slide_text=can_slide.slide_text,
-                    explanation=can_slide.explanation,
-                    audio_file=can_slide.audio_file,
-                )
-
-            # Clone LessonTask (Assignment & Quiz)
-            can_task = getattr(canonical, 'task', None)
-            if can_task:
-                LessonTask.objects.create(
-                    lesson=cloned_lesson,
-                    assignment_question=can_task.assignment_question,
-                    assignment_data=getattr(can_task, 'assignment_data', {}),
-                    quiz_data=can_task.quiz_data
-                )
-    else:
-        # Sync any missing tasks, PPT files, or presentation data on existing student lessons
-        for s_lesson in existing_student_lessons:
-            canonical = canonical_lessons.filter(day_number=s_lesson.day_number).first()
-            if canonical:
+        # Clone LessonTask (Assignment & Quiz)
+        can_task = getattr(canonical, 'task', None)
+        if can_task:
+            LessonTask.objects.create(
+                lesson=cloned_lesson,
+                assignment_question=can_task.assignment_question,
+                assignment_data=getattr(can_task, 'assignment_data', {}),
+                quiz_data=can_task.quiz_data
+            )
+    # Sync any missing tasks, PPT files, or presentation data on existing student lessons
+    for s_lesson in existing_student_lessons:
+        canonical = canonical_lessons.filter(day_number=s_lesson.day_number).first()
+        if canonical:
+            has_task = False
+            try:
+                if hasattr(s_lesson, 'task') and s_lesson.task:
+                    has_task = True
+            except Exception:
                 has_task = False
-                try:
-                    if hasattr(s_lesson, 'task') and s_lesson.task:
-                        has_task = True
-                except Exception:
-                    has_task = False
 
-                if not has_task and hasattr(canonical, 'task') and canonical.task:
-                    LessonTask.objects.create(
-                        lesson=s_lesson,
-                        assignment_question=canonical.task.assignment_question,
-                        assignment_data=getattr(canonical.task, 'assignment_data', {}),
-                        quiz_data=canonical.task.quiz_data
-                    )
+            if not has_task and hasattr(canonical, 'task') and canonical.task:
+                LessonTask.objects.create(
+                    lesson=s_lesson,
+                    assignment_question=canonical.task.assignment_question,
+                    assignment_data=getattr(canonical.task, 'assignment_data', {}),
+                    quiz_data=canonical.task.quiz_data
+                )
 
-                save_fields = []
-                if canonical.ppt_file and s_lesson.ppt_file != canonical.ppt_file:
-                    s_lesson.ppt_file = canonical.ppt_file
-                    save_fields.append('ppt_file')
+            save_fields = []
+            if canonical.ppt_file and s_lesson.ppt_file != canonical.ppt_file:
+                s_lesson.ppt_file = canonical.ppt_file
+                save_fields.append('ppt_file')
 
-                if canonical.presentation_data and (not s_lesson.presentation_data or "slides_list" not in s_lesson.presentation_data or s_lesson.presentation_data != canonical.presentation_data):
-                    s_lesson.presentation_data = canonical.presentation_data
-                    save_fields.append('presentation_data')
+            if canonical.presentation_data and (not s_lesson.presentation_data or "slides_list" not in s_lesson.presentation_data or s_lesson.presentation_data != canonical.presentation_data):
+                s_lesson.presentation_data = canonical.presentation_data
+                save_fields.append('presentation_data')
 
-                if save_fields:
-                    s_lesson.save(update_fields=save_fields)
+            if save_fields:
+                s_lesson.save(update_fields=save_fields)
 
-    DailyLesson.objects.filter(generated_course=gen_course, day_number__gt=canonical_count).delete()
+    # Drop days beyond the plan only when the student has done nothing on them.
+    if canonical_count:
+        DailyLesson.objects.filter(
+            generated_course=gen_course, day_number__gt=canonical_count, watch_time_seconds=0, is_completed=False,
+        ).exclude(id__in=AssignmentSubmission.objects.values('lesson_id')
+        ).exclude(id__in=QuizSubmission.objects.values('lesson_id')).delete()
     return canonical_count
 
 

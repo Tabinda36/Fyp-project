@@ -172,7 +172,7 @@
                                 <div class="col-6">
                                     <div class="p-2 border rounded text-center bg-white alvix-gold-border">
                                         <small class="d-block text-muted">Quiz Status</small>
-                                        {% if latest_submission.score > 2 %}
+                                        {% if latest_submission.percentage >= 50 %}
                                             <strong class="text-success"><i class="bi bi-check-circle me-1"></i> Passed</strong>
                                         {% else %}
                                             <strong class="text-danger"><i class="bi bi-x-circle me-1"></i> Needs Review</strong>

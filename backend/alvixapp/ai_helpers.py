@@ -42,7 +42,7 @@ def fetch_top_mentor_video(topic):
     """Fetches a top-viewed mentor video embed URL via YouTube Data API v3."""
     youtube_key = get_youtube_api_key()
     if not youtube_key or youtube_key == "PASTE_YOUR_YOUTUBE_KEY_HERE":
-        return "https://www.youtube.com/embed/dQw4w9WgXcQ"
+        return ""
 
     query = f"{topic} tutorial full course"
     url = f"https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=1&q={query}&type=video&order=viewCount&key={youtube_key}"
@@ -56,7 +56,7 @@ def fetch_top_mentor_video(topic):
     except Exception as e:
         logger.error(f"YouTube Fetch Error: {e}")
         
-    return "https://www.youtube.com/embed/dQw4w9WgXcQ"  # Fallback video
+    return ""
 
 
 def generate_assignment_and_quiz(lesson_title, lesson_content, user=None):

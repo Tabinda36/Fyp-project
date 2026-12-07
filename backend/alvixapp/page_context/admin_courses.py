@@ -150,7 +150,7 @@ def create_admin_course(post, files):
         admin_course.image = image_file
     admin_course.save()
 
-    create_course_tiers_and_curriculum(admin_course)
+    create_course_tiers_and_curriculum(admin_course, use_ai=True)
     return admin_course, f"Course '{admin_course.title}' created and university tiers initialized!"
 
 

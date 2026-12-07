@@ -11,6 +11,7 @@ imported lazily to avoid a circular import (views imports this module).
 
 import json
 import logging
+from html import escape
 import os
 from datetime import timedelta
 
@@ -216,7 +217,7 @@ def resolve_assignment_lesson(request, lesson_id=None):
         return None, None, reverse('mycourse')
 
     lesson = None
-    if lesson_id:
+    if lesson_id and str(lesson_id).isdigit():
         lesson = DailyLesson.objects.filter(id=lesson_id, generated_course__user=request.user).first()
         if lesson:
             active_course = lesson.generated_course
@@ -392,7 +393,7 @@ def resolve_quiz_lesson(request, lesson_id=None):
     active_course = GeneratedCourse.objects.filter(user=request.user).order_by('-created_at').first()
 
     lesson = None
-    if lesson_id:
+    if lesson_id and str(lesson_id).isdigit():
         lesson = DailyLesson.objects.filter(id=lesson_id, generated_course__user=request.user).first()
         if lesson:
             active_course = lesson.generated_course
@@ -458,9 +459,9 @@ def _record_quiz_attempt(request, lesson, quiz_questions, post):
 
         summary_list.append(
             f"<div class='mb-2 pb-2 border-bottom'>"
-            f"<strong>Q{idx}: {q.get('text', '')}</strong><br>"
-            f"<small class='text-muted'>Your Answer: <span class='{'text-success fw-bold' if is_correct else 'text-danger fw-bold'}'>{user_answer or 'None'}</span></small><br>"
-            f"<small class='text-muted'>Correct Answer: <span class='text-success fw-bold'>{correct_answer}</span></small>"
+            f"<strong>Q{idx}: {escape(str(q.get('text', '')))}</strong><br>"
+            f"<small class='text-muted'>Your Answer: <span class='{'text-success fw-bold' if is_correct else 'text-danger fw-bold'}'>{escape(user_answer or 'None')}</span></small><br>"
+            f"<small class='text-muted'>Correct Answer: <span class='text-success fw-bold'>{escape(correct_answer)}</span></small>"
             f"</div>"
         )
 

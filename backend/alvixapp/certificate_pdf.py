@@ -134,7 +134,7 @@ def generate_certificate_pdf_bytes(cert_record) -> io.BytesIO:
     b3_x = 950
     draw.rectangle([b3_x, box_y, b3_x + 550, box_y + box_h], fill=(255, 255, 255), outline=gold, width=2)
     draw.text((b3_x + 20, box_y + 15), "CREDENTIAL STATUS:", fill=green, font=f_meta_label)
-    draw.text((b3_x + 20, box_y + 40), "VERIFIED & AUTHENTICATED (PASS STATUS)", fill=(22, 101, 52), font=f_meta_val)
+    draw.text((b3_x + 20, box_y + 40), "VERIFIED & AUTHENTICATED (PASS STATUS)" if cert_record.is_unlocked else "PREVIEW ONLY - NOT YET EARNED", fill=(22, 101, 52), font=f_meta_val)
 
     # 6. AI Academic Review Section
     rev_y = 535

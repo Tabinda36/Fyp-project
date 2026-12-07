@@ -410,7 +410,7 @@ def perform_enroll_level(user, slug):
 def resolve_current_lesson(request):
     """Returns (lesson_id, error_message). Exactly one of them is set."""
     lesson_id = request.GET.get('lesson_id')
-    if lesson_id:
+    if lesson_id and lesson_id.isdigit():
         return lesson_id, None
     courses = GeneratedCourse.objects.filter(user=request.user).order_by('-created_at')
     course_id = request.GET.get('course_id')

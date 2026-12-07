@@ -203,7 +203,7 @@ export default function QuizPage() {
                           <div className="col-6">
                             <div className="p-2 border rounded text-center bg-white alvix-gold-border">
                               <small className="d-block text-muted">Quiz Status</small>
-                              {latest.score > 2 ? (
+                              {latest.percentage >= 50 ? (
                                 <strong className="text-success"><i className="bi bi-check-circle me-1"></i> Passed</strong>
                               ) : (
                                 <strong className="text-danger"><i className="bi bi-x-circle me-1"></i> Needs Review</strong>

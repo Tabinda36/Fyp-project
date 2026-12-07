@@ -76,6 +76,11 @@ def user_management_action(data):
         if new_email and others.filter(email__iexact=new_email).exists():
             raise UserActionError("Another account already uses this email address.")
 
+        if new_dob:
+            from .student import valid_date
+            if not valid_date(new_dob):
+                raise UserActionError("Please enter a valid date of birth.")
+
         if new_username:
             target_user.username = new_username
         if new_email:
@@ -103,6 +108,8 @@ def user_management_action(data):
 def delete_user_by_id(user_id):
     target_user = get_object_or_404(User, id=user_id)
     username = target_user.username
+    if target_user.is_superuser:
+        return f"{username} is an administrator and cannot be deleted here."
     target_user.delete()
     return f"User {username} deleted successfully."
 

@@ -176,7 +176,7 @@
                     <span><i class="bi bi-cpu me-2"></i>AI Evaluation & Logic Checker</span>
                     <span id="aiScoreBadge">
                         {% if latest_submission %}
-                            <span class="badge bg-warning text-dark fs-6">{{ latest_submission.score|default:0 }} / 5 Marks</span>
+                            <span class="badge bg-warning text-dark fs-6">{{ latest_submission.score|default:0 }} / {{ latest_submission.total_marks|default:10 }} Marks</span>
                         {% else %}
                             <span class="badge bg-secondary fs-6">Pending Review</span>
                         {% endif %}

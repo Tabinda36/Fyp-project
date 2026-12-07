@@ -2,6 +2,8 @@
 
 from django.contrib import messages as django_messages
 from django.utils import timezone
+from rest_framework.exceptions import ParseError
+from rest_framework.parsers import JSONParser
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.permissions import BasePermission
 
@@ -120,3 +122,13 @@ def ok(message=None, level='success', **data):
 
 def form_errors(form):
     return {field: [str(e) for e in errs] for field, errs in form.errors.items()}
+
+
+class ObjectJSONParser(JSONParser):
+    """The views expect a JSON object with text values; anything else is a 400, not a crash."""
+
+    def parse(self, stream, media_type=None, parser_context=None):
+        data = super().parse(stream, media_type, parser_context)
+        if not isinstance(data, dict):
+            raise ParseError('Send a JSON object.')
+        return {key: str(value) if type(value) in (int, float) else value for key, value in data.items()}
