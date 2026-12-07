@@ -48,10 +48,6 @@ export default function CertificateVerifyPage() {
               <span className="meta-value">{certificate.student_name}</span>
             </div>
             <div className="meta-row">
-              <span className="meta-label">Student Email:</span>
-              <span className="meta-value text-muted">{certificate.student_email}</span>
-            </div>
-            <div className="meta-row">
               <span className="meta-label">Masterclass Track:</span>
               <span className="meta-value">{certificate.course_name}</span>
             </div>

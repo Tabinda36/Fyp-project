@@ -459,3 +459,15 @@
                 margin: 0;
             }
         }
+
+        /* Phones: shrink the fixed-width certificate to fit the screen */
+        @media screen and (max-width: 1090px) {
+            .certificate-canvas { zoom: 0.72; }
+        }
+        @media screen and (max-width: 800px) {
+            .certificate-canvas { zoom: 0.5; }
+        }
+        @media screen and (max-width: 560px) {
+            .certificate-canvas { zoom: 0.31; }
+            .action-bar, .action-bar > div { flex-wrap: wrap; justify-content: center; gap: 8px; }
+        }

@@ -119,7 +119,6 @@ class CertificateVerifyView(APIView):
             'certificate': {
                 'certificate_id': cert.certificate_id,
                 'student_name': cert.student_name,
-                'student_email': cert.student_email,
                 'course_name': cert.course_name,
                 'level': cert.level,
                 # str() keeps the template rendering of the float (e.g. "92.5", "85.0")

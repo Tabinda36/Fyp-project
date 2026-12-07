@@ -72,10 +72,11 @@ from datetime import timedelta
 import os
 import json
 import logging
+import random
 from django.conf import settings
 from django.conf import settings as django_settings
 from django.db import transaction
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth import authenticate, login, logout as auth_logout
 from django.contrib.auth.models import User
@@ -702,8 +703,8 @@ def download_lesson_ppt(request, lesson_id):
     except Exception as e:
         logger.error(f"download_lesson_ppt: could not prepare slides for lesson {lesson_id}: {e}", exc_info=True)
 
-    if lesson.ppt_file and os.path.exists(lesson.ppt_file.path):
-        return FileResponse(open(lesson.ppt_file.path, 'rb'), as_attachment=True, filename=os.path.basename(lesson.ppt_file.name))
+    if lesson.ppt_file and lesson.ppt_file.storage.exists(lesson.ppt_file.name):
+        return FileResponse(lesson.ppt_file.open('rb'), as_attachment=True, filename=os.path.basename(lesson.ppt_file.name))
 
     file_stream = generate_lesson_ppt_bytes(lesson)
     safe_title = re.sub(r'[^a-zA-Z0-9_-]', '_', lesson.title)
@@ -934,13 +935,12 @@ def format_assignment_prompt_html(prompt_text):
     """Formats plain text / markdown assignment prompt into clean, responsive HTML."""
     if not prompt_text:
         return ""
-    if "<p>" in prompt_text or "<br>" in prompt_text or "<strong>" in prompt_text:
-        return prompt_text
     import re
+    from html import escape
     lines = prompt_text.strip().split("\n")
     html_lines = []
     for line in lines:
-        line_str = line.strip()
+        line_str = escape(line.strip(), quote=False)
         if not line_str:
             html_lines.append("<br>")
         elif line_str.startswith("Requirements:") or line_str.startswith("Objective:") or line_str.startswith("Deliverables:"):
@@ -1118,6 +1118,7 @@ def get_saved_or_generated_quiz(lesson, request=None):
             if opts:
                 correct_val = opts[0]
 
+        random.Random(f"{lesson.id}-{idx}").shuffle(opts)
         normalized.append({
             'id': q.get('id', idx),
             'text': q_text,
@@ -1195,6 +1196,12 @@ def record_lesson_watch_time(request, lesson_id):
 
     delta = int(data.get('seconds', 5))
     delta = max(1, min(delta, 30))  # Anti-tampering cap
+    now = timezone.now()
+    # Never credit more time than has really passed since the previous ping.
+    if lesson.last_ping_at:
+        delta = min(delta, int((now - lesson.last_ping_at).total_seconds() + 0.5))
+    lesson.last_ping_at = now
+    was_completed = lesson.watch_time_completed
 
     lesson.watch_time_seconds = (lesson.watch_time_seconds or 0) + delta
     req_sec = getattr(lesson, 'required_watch_seconds', 180) or 180
@@ -1203,10 +1210,11 @@ def record_lesson_watch_time(request, lesson_id):
         lesson.watch_time_completed = True
         lesson.is_completed = True
 
-    lesson.save(update_fields=['watch_time_seconds', 'watch_time_completed', 'is_completed'])
+    lesson.save(update_fields=['watch_time_seconds', 'watch_time_completed', 'is_completed', 'last_ping_at'])
 
-    # Continuous update of student certificate
-    update_or_create_student_certificate(request.user, lesson.generated_course, request=request)
+    # Rebuild the certificate only when this ping completes the lesson
+    if lesson.watch_time_completed and not was_completed:
+        update_or_create_student_certificate(request.user, lesson.generated_course, request=request)
 
     watch_pct = min(100.0, (lesson.watch_time_seconds / req_sec * 100.0))
     return JsonResponse({

@@ -738,7 +738,8 @@ class PerformanceScoringAndTelemetryTests(TestCase):
 
         # Exceed threshold (API has anti-tamper cap of max 30s per ping)
         lesson.watch_time_seconds = 160
-        lesson.save(update_fields=['watch_time_seconds'])
+        lesson.last_ping_at = None  # as if the previous ping was long ago
+        lesson.save(update_fields=['watch_time_seconds', 'last_ping_at'])
         client.post(
             reverse('record_lesson_watch_time', kwargs={'lesson_id': lesson.id}),
             data='{"seconds": 25}',

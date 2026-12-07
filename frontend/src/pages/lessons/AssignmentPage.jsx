@@ -166,10 +166,10 @@ export default function AssignmentPage() {
       <div className="container-fluid px-0">
 
         {/* Header */}
-        <div className="d-flex justify-content-between align-items-center mb-4 pb-2 border-bottom border-warning">
+        <div className="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-4 pb-2 border-bottom border-warning">
           <h3 className="fw-bold alvix-text-dark-green mb-0"><i className="bi bi-journal-code me-2" style={{ color: '#d4af37' }}></i>ALVIX AI Assignment Portal</h3>
           <Link to="/mycourse/" className="btn btn-outline-secondary btn-sm me-2"><i className="bi bi-arrow-left"></i> Back to Tracks</Link>
-          <span className="badge alvix-header-gold p-2 fs-6">Lesson: {lesson.title}</span>
+          <span className="badge alvix-header-gold p-2 fs-6 text-wrap">Lesson: {lesson.title}</span>
         </div>
 
         {/* TWO EQUAL-HEIGHT CARDS */}
@@ -178,9 +178,9 @@ export default function AssignmentPage() {
           {/* CARD 1: Assignment Questions & Submission Status */}
           <div className="col-lg-6 d-flex">
             <div className="card shadow-sm alvix-gold-border w-100 flex-fill">
-              <div className="card-header alvix-header-gold fw-bold d-flex justify-content-between align-items-center py-3">
+              <div className="card-header alvix-header-gold fw-bold d-flex flex-wrap gap-2 justify-content-between align-items-center py-3">
                 <span><i className="bi bi-file-earmark-text me-2"></i>Assignment Portal</span>
-                <div className="d-flex align-items-center gap-2">
+                <div className="d-flex flex-wrap align-items-center gap-2">
                   <small className="badge bg-light text-dark border"><i className="bi bi-calendar-check text-success me-1"></i>Issued: {djDate(lesson.assignment_issued_at, DT) || 'Active upon click'}</small>
                   <small className="badge bg-warning text-dark"><i className="bi bi-clock me-1"></i>Due: {djDate(data.deadline_date, DT)}</small>
                 </div>
@@ -266,7 +266,7 @@ export default function AssignmentPage() {
           {/* CARD 2: AI Evaluation & Remarks */}
           <div className="col-lg-6 d-flex">
             <div className="card shadow-sm alvix-gold-border w-100 flex-fill">
-              <div className="card-header alvix-header-gold fw-bold d-flex justify-content-between align-items-center py-3">
+              <div className="card-header alvix-header-gold fw-bold d-flex flex-wrap gap-2 justify-content-between align-items-center py-3">
                 <span><i className="bi bi-cpu me-2"></i>AI Evaluation &amp; Logic Checker</span>
                 <span id="aiScoreBadge">
                   {latest && !panelExpired ? (

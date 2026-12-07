@@ -31,7 +31,6 @@ function exportAnalyticsCsv(data) {
     ['Course Completion Rate', `${dflt(data.completion_rate, '0')}%`],
     ['Quiz Performance', `${dflt(data.quiz_performance, '0')}%`],
     ['Assignment Submissions', dflt(data.assignment_submissions, '0')],
-    ['Student Satisfaction', `${dflt(data.student_satisfaction, '0')}%`],
     [],
     ['Top Performing Courses'],
     ...data.top_performing_courses.map((c) => [c.title]),
@@ -124,13 +123,6 @@ export default function AnalyticsPage() {
               <p className="mb-1 fw-bold small" style={{ color: '#047857' }}>Assignment Submissions</p>
               <div className="progress">
                 <div className="progress-bar" role="progressbar" {...bar(data.assignment_submissions)} aria-valuemin="0" aria-valuemax="100"></div>
-              </div>
-            </div>
-
-            <div className="mb-2">
-              <p className="mb-1 fw-bold small" style={{ color: '#047857' }}>Student Satisfaction</p>
-              <div className="progress">
-                <div className="progress-bar" role="progressbar" {...bar(data.student_satisfaction)} aria-valuemin="0" aria-valuemax="100"></div>
               </div>
             </div>
           </div>

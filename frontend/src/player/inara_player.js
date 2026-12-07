@@ -731,7 +731,7 @@ class LecturePlayer {
                         </div>
                     </div>
                     <div class="text-muted small pt-2 border-top d-flex justify-content-between">
-                        <span>Day ${this.dayNum}: ${this.lessonTitle}</span>
+                        <span>Day ${this.dayNum}: ${this.lessonTitle.replace(/^Day \d+:\s*/i, '')}</span>
                         <span>ALVIX Academic Curriculum</span>
                     </div>
                 </div>
@@ -1312,25 +1312,16 @@ class LecturePlayer {
     }
 
     setupWatchTimeTracker() {
-        ['mousemove', 'keydown', 'scroll', 'click', 'touchstart'].forEach(evt => {
-            this._listen(window, evt, () => {
-                this.lastActivityTime = Date.now();
-            }, { passive: true });
-        });
-
-        const INACTIVITY_THRESHOLD_MS = 60000;
-
         this.watchTimeInterval = setInterval(() => {
             const isTabVisible = document.visibilityState === 'visible' && !document.hidden;
-            const isUserActive = (Date.now() - this.lastActivityTime) < INACTIVITY_THRESHOLD_MS;
             const isVoiceSpeaking = this.isPlaying && !this.isMuted && (
                 (this.lectureAudio && !this.lectureAudio.paused && !this.lectureAudio.ended) ||
                 (window.speechSynthesis && window.speechSynthesis.speaking && !window.speechSynthesis.paused) ||
                 this.avatar.isSpeaking
             );
 
-            // Verified counting: only when tab visible + user active + narration actively playing
-            if (isTabVisible && isUserActive && isVoiceSpeaking) {
+            // Verified counting: only when the tab is visible and narration is actively playing
+            if (isTabVisible && isVoiceSpeaking) {
                 this.accumulatedWatchSec += 1;
 
                 if (this.accumulatedWatchSec >= 5 && this.watchTimeUrl) {

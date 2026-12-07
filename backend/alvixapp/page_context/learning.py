@@ -77,7 +77,7 @@ def build_mycourse_context(request):
     if course_id and str(course_id).isdigit():
         active_course = user_courses.filter(id=int(course_id)).first()
     if not active_course:
-        active_course = user_courses.first() or GeneratedCourse.objects.filter(user=request.user).order_by('-created_at').first()
+        active_course = user_courses.last() or GeneratedCourse.objects.filter(user=request.user).order_by('-created_at').first()
 
     lessons = []
     content_topics = []
@@ -412,7 +412,10 @@ def resolve_current_lesson(request):
     lesson_id = request.GET.get('lesson_id')
     if lesson_id:
         return lesson_id, None
-    active_course = GeneratedCourse.objects.filter(user=request.user).order_by('-created_at').first()
+    courses = GeneratedCourse.objects.filter(user=request.user).order_by('-created_at')
+    course_id = request.GET.get('course_id')
+    active_course = courses.filter(id=int(course_id)).first() if course_id and course_id.isdigit() else None
+    active_course = active_course or courses.first()
     if active_course:
         # The student's current day: the first day not completed yet (every day is unlocked, so
         # "the last unlocked day" would be the end of the course). All done -> the last day.

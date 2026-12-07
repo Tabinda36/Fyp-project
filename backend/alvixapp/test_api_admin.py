@@ -163,12 +163,12 @@ class AnalyticsTests(AdminApiBase):
         AssignmentSubmission.objects.create(user=self.student)
         data = self.client.get(f'{API}/analytics/').json()
         for key in ('total_courses', 'total_students', 'total_enrollments', 'total_assignments', 'total_quizzes',
-                    'completion_rate', 'student_satisfaction', 'top_performing_courses', 'assignment_submissions',
+                    'completion_rate', 'top_performing_courses', 'assignment_submissions',
                     'quiz_performance', 'recent_activities'):
             self.assertIn(key, data)
-        self.assertEqual(data['completion_rate'], 82.5)
-        self.assertEqual(data['quiz_performance'], 84)   # plain numbers: the bar width is "84%"
-        self.assertEqual(data['student_satisfaction'], 96)
+        self.assertEqual(data['completion_rate'], 0.0)
+        self.assertEqual(data['quiz_performance'], 0)
+        self.assertNotIn('student_satisfaction', data)
         top = data['top_performing_courses'][0]
         self.assertEqual(top['title'], 'Python Mastery')
         self.assertEqual(top['student_count'], 1)
@@ -197,8 +197,8 @@ class AnalyticsTests(AdminApiBase):
         request = RequestFactory().get('/analytics/')
         request.user = self.admin
         html = views.analytics(request).content.decode()
-        self.assertIn('style="width: 84%"', html)
-        self.assertIn('style="width: 96%"', html)
+        self.assertIn('style="width: 0%"', html)
+        self.assertNotIn('Student Satisfaction', html)
         self.assertIn('stud submitted assignment for Lesson', html)
         self.assertIn('\u2b50 0.0', html)
         self.assertIn('<td>1</td>', html)

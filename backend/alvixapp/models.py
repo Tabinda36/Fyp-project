@@ -528,6 +528,7 @@ class DailyLesson(models.Model):
     watch_time_seconds = models.PositiveIntegerField(default=0)
     required_watch_seconds = models.PositiveIntegerField(default=180)
     watch_time_completed = models.BooleanField(default=False)
+    last_ping_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ['day_number']

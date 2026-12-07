@@ -20,7 +20,7 @@ def get_youtube_api_key():
     return os.environ.get('YOUTUBE_API_KEY') or getattr(settings, 'YOUTUBE_API_KEY', '')
 
 
-def log_ai_generation(user=None, item_type='unknown', item_id=None, model_used='gemini-2.5-flash', prompt='', response_json=None, is_validated=False):
+def log_ai_generation(user=None, item_type='unknown', item_id=None, model_used=settings.GEMINI_MODEL, prompt='', response_json=None, is_validated=False):
     """Stores the prompt, model used, and validated response for every generated item."""
     try:
         from .models import AIGenerationLog
@@ -66,7 +66,7 @@ def generate_assignment_and_quiz(lesson_title, lesson_content, user=None):
     Stores the prompt and model used for this generated item.
     """
     api_key = get_gemini_api_key()
-    model_name = 'gemini-2.5-flash'
+    model_name = settings.GEMINI_MODEL
     prompt = f"""
     Based on the lesson topic '{lesson_title}' and explanation '{lesson_content[:500]}':
     1. Provide 1 practical assignment task.

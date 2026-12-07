@@ -172,7 +172,7 @@ Return STRICT JSON ONLY matching this format:
         try:
             client = genai.Client(api_key=api_key)
             response = client.models.generate_content(
-                model='gemini-2.5-flash',
+                model=settings.GEMINI_MODEL,
                 contents=prompt,
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
@@ -223,7 +223,7 @@ Return STRICT JSON ONLY matching this format:
         user=user,
         item_type='course_suggestion',
         item_id=str(suggested_course.id),
-        model_used='gemini-2.5-flash' if is_validated and not response_json.get('fallback') else 'deterministic_fallback',
+        model_used=settings.GEMINI_MODEL if is_validated and not response_json.get('fallback') else 'deterministic_fallback',
         prompt=prompt,
         response_json=response_json,
         is_validated=is_validated

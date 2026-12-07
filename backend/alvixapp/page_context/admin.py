@@ -10,6 +10,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from ..models import (
+    DailyLesson,
     AdminCourse,
     AssignmentSubmission,
     GeneratedCourse,
@@ -109,6 +110,11 @@ def delete_user_by_id(user_id):
 # ---------------------------------------------------------------------------
 # Analytics
 # ---------------------------------------------------------------------------
+def _completion_rate(lessons):
+    total = lessons.count()
+    return round(lessons.filter(is_completed=True).count() * 100 / total, 1) if total else 0.0
+
+
 def build_analytics_context():
     total_assignments = AssignmentSubmission.objects.count()
 
@@ -125,7 +131,7 @@ def build_analytics_context():
             'enrolled_count': enrollments.count(),
             'student_count': enrollments.values('user').distinct().count(),
             'rating': round((avg_quiz or 0) / 20.0, 1),
-            'completion_rate': 85.0,
+            'completion_rate': _completion_rate(DailyLesson.objects.filter(generated_course__admin_course=c)),
         })
     # "Top performing": highest rating first, then most students (stable for ties).
     top_performing_courses.sort(key=lambda t: (t['rating'], t['student_count']), reverse=True)
@@ -145,12 +151,10 @@ def build_analytics_context():
         'total_enrollments': GeneratedCourse.objects.count(),
         'total_assignments': total_assignments,
         'total_quizzes': QuizSubmission.objects.count(),
-        'completion_rate': 82.5,
-        # Plain numbers: the template appends "%" to build the bar width ("96%%" was invalid).
-        'student_satisfaction': 96,
+        'completion_rate': _completion_rate(DailyLesson.objects.filter(generated_course__isnull=False)),
         'top_performing_courses': top_performing_courses,
         'assignment_submissions': total_assignments,
-        'quiz_performance': 84,
+        'quiz_performance': round(QuizSubmission.objects.aggregate(avg=Avg('percentage'))['avg'] or 0, 1),
         'recent_activities': recent_activities,
     }
 

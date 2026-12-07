@@ -7,6 +7,7 @@ from django.utils.decorators import method_decorator
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
 from ..models import Profile
@@ -40,8 +41,13 @@ class MeView(APIView):
         return Response(user_payload(request.user))
 
 
+class LoginThrottle(AnonRateThrottle):
+    rate = '10/min'  # per IP address
+
+
 class LoginView(APIView):
     permission_classes = [AllowAny]
+    throttle_classes = [LoginThrottle]
 
     def post(self, request):
         email_input = str(request.data.get('email') or '').strip()

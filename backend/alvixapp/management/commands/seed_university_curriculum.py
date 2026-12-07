@@ -48,6 +48,7 @@ class Command(BaseCommand):
             action='store_true',
             help='Force overwrite and recreation of existing tiers, lessons, assignments, quizzes, and slide decks.',
         )
+        parser.add_argument('--ai', action='store_true', help='Write the lesson plans with Gemini.')
         parser.add_argument(
             '--course',
             type=str,
@@ -99,7 +100,7 @@ class Command(BaseCommand):
 
         for course in courses:
             self.stdout.write(f"\nProcessing course: {self.style.WARNING(course.title)} [Code: {course.course_code or 'Pending'}]...")
-            levels = create_course_tiers_and_curriculum(course, force=force)
+            levels = create_course_tiers_and_curriculum(course, force=force, use_ai=options['ai'])
             total_courses_seeded += 1
             total_tiers_seeded += len(levels)
 

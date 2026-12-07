@@ -20,6 +20,12 @@ def _get_font(size: int, bold: bool = False):
         'georgiab.ttf' if bold else 'georgia.ttf',
         'DejaVuSans-Bold.ttf' if bold else 'DejaVuSans.ttf',
     ]
+    # Pillow finds installed system fonts by name (DejaVu on Linux)
+    for name in font_names:
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            pass
     # Check Windows font directories
     win_fonts = os.environ.get('WINDIR', 'C:\\Windows') + '\\Fonts'
     for name in font_names:

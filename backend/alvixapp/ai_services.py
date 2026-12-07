@@ -410,6 +410,7 @@ def generate_course_with_gemini(admin_course, user, level='Beginner', pace='Stan
     gen_course, created = GeneratedCourse.objects.get_or_create(
         user=user,
         admin_course=admin_course,
+        course_level=None,
         defaults={
             'slug': slug_val,
             'level': level,
@@ -439,7 +440,7 @@ def generate_course_with_gemini(admin_course, user, level='Beginner', pace='Stan
     api_key = os.environ.get('GEMINI_API_KEY') or getattr(settings, 'GEMINI_API_KEY', '')
     lessons_data = []
     used_prompt = ""
-    used_model = "gemini-2.5-flash"
+    used_model = settings.GEMINI_MODEL
     is_validated = False
 
     if api_key:
@@ -475,7 +476,7 @@ def generate_course_with_gemini(admin_course, user, level='Beginner', pace='Stan
 
 
             response = client.models.generate_content(
-                model='gemini-2.5-flash',
+                model=settings.GEMINI_MODEL,
                 contents=prompt,
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
@@ -541,16 +542,18 @@ def generate_course_with_gemini(admin_course, user, level='Beginner', pace='Stan
         pass
 
     # Save to DailyLesson records
-    DailyLesson.objects.filter(generated_course=gen_course).delete()
+    # Update day by day: deleting lessons would also delete the student's submissions.
     for idx, item in enumerate(lessons_data, start=1):
-        DailyLesson.objects.create(
+        DailyLesson.objects.update_or_create(
             generated_course=gen_course,
             day_number=item.get('day_number', idx),
-            title=item.get('title', f"Day {idx}: Core Module"),
-            content=item.get('content', ''),
-            ai_prompt=used_prompt,
-            ai_model=used_model,
-            is_unlocked=True  # every day of the plan is open (owner request)
+            defaults={
+                'title': item.get('title', f"Day {idx}: Core Module"),
+                'content': item.get('content', ''),
+                'ai_prompt': used_prompt,
+                'ai_model': used_model,
+                'is_unlocked': True,  # every day of the plan is open (owner request)
+            }
         )
 
     return gen_course
@@ -724,6 +727,38 @@ UNIVERSITY_LEVEL_TOPICS = {
 
 
 
+SOFTWARE_COURSE = re.compile(
+    r'python|java|programming|software|web|data|algorithm|comput|cod(e|ing)|developer|cyber|cloud|machine learning|systems|automata|'
+    r'artificial intelligence|\bai\b|network|devops|app development', re.I)
+
+
+def is_software_course(title):
+    return bool(SOFTWARE_COURSE.search(title or ''))
+
+
+def neutral_topics(course_title):
+    return [{'title': f"{head} {course_title}", 'bullets': [
+        f"Key terms used in {course_title}", f"Main ideas behind {head.lower()} {course_title}",
+        "A worked example from real life", "Common mistakes and how to avoid them"]}
+        for head in ('Introduction to', 'Core Concepts of', 'Methods Used in', 'Applications of')]
+
+
+def neutral_assignment_and_quiz(course_title, topic_title):
+    assignment = (
+        f"Assignment: {topic_title}\n"
+        f"1. Explain the main idea of this topic in your own words.\n"
+        f"2. Give one real example from {course_title}.\n"
+        f"3. Mention one common mistake and how to avoid it.")
+    quiz = [{
+        'question': f"What shows that you understand '{topic_title}'?",
+        'options': ["Explaining it in your own words with an example", "Memorising the heading only",
+                    "Copying another student's notes", "Skipping the practice work"],
+        'correct_answer': 0,
+        'explanation': "Understanding means you can explain and apply the idea.",
+    }]
+    return assignment, quiz
+
+
 def is_topic_practical(topic_title: str, bullets: list = None, day_number: int = 1, course_type: str = 'Mixed') -> bool:
     """
     Determines whether a curriculum day is Practical or Theoretical.
@@ -774,6 +809,9 @@ def build_track_assignment_and_quiz(course_title: str, level_name: str, day_numb
     Quiz JSON schema: question, optional code, 4 options, correct, explanation, topic.
     Validates strictly that 'correct' is one of the options.
     """
+    if not is_software_course(course_title):
+        assignment, quiz = neutral_assignment_and_quiz(course_title, topic_title)
+        return assignment, {'type': 'theory'}, quiz
     is_practical = is_topic_practical(topic_title, bullets, day_number, course_type)
     file_ext = ".py" if "python" in course_title.lower() or "system" in course_title.lower() or "comput" in course_title.lower() else ".py"
 
@@ -967,7 +1005,7 @@ def get_curated_level_content_and_plan(course_title, level_name='Beginner', cour
        Each day has exactly one lesson, one assignment, and one quiz.
     """
     level_key = level_name if level_name in UNIVERSITY_LEVEL_TOPICS else 'Beginner'
-    raw_topics = UNIVERSITY_LEVEL_TOPICS[level_key]
+    raw_topics = UNIVERSITY_LEVEL_TOPICS[level_key] if is_software_course(course_title) else neutral_topics(course_title)
     
     content_topics = []
     for idx, t in enumerate(raw_topics, start=1):
@@ -1058,6 +1096,9 @@ def get_curated_level_content_and_plan(course_title, level_name='Beginner', cour
             }
         ]
         
+        if not is_software_course(course_title):
+            assignment, quiz = neutral_assignment_and_quiz(course_title, topic['title'])
+
         lesson_plan.append({
             'day_number': day,
             'title': day_title,
@@ -1097,7 +1138,7 @@ def generate_level_content_and_plan_with_ai(admin_course, level_name='Beginner',
     api_key = get_gemini_api_key()
     
     used_prompt = ""
-    used_model = "gemini-2.5-flash"
+    used_model = settings.GEMINI_MODEL
     is_validated = False
     content_topics = None
     lesson_plan = None
@@ -1546,7 +1587,7 @@ def generate_lesson_slide_deck_with_ai(lesson, topic_title="", topic_bullets=Non
     api_key = get_gemini_api_key()
 
     used_prompt = ""
-    used_model = "gemini-2.5-flash"
+    used_model = settings.GEMINI_MODEL
     is_validated = False
     slides = None
 

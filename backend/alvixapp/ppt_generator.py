@@ -444,7 +444,7 @@ CRITICAL JSON SYNTAX RULES:
             import concurrent.futures
             def _call_gemini():
                 return client.models.generate_content(
-                    model='gemini-2.5-flash',
+                    model=settings.GEMINI_MODEL,
                     contents=prompt,
                     config=types.GenerateContentConfig(
                         response_mime_type="application/json",
@@ -1890,6 +1890,20 @@ def _without_repeated_lesson_title(narration, opener_topic, lesson_title, lesson
     return head + body if has_head else body
 
 
+def _plain_lecture(lesson, course_title, lesson_topic):
+    """Slides and speech built only from this lesson's own topics (no software wording)."""
+    topics = extract_syllabus_context(lesson)["topics"] or [lesson_topic]
+    slides = [{"type": "cover", "title": lesson_topic, "key_points": topics,
+               "narration": f"Welcome to {course_title}. Today we study {lesson_topic}."}]
+    slides += [{"type": "concept", "title": t, "key_points": [t],
+                "narration": f"{t}. Think about what this means in {course_title}, "
+                             f"and write down one example of your own."} for t in topics]
+    for number, slide in enumerate(slides, start=1):
+        slide["slide_number"] = number
+    return {"slides_list": slides, "total_slides": len(slides), "source": "plain",
+            "narration_version": NARRATION_VERSION}
+
+
 def enrich_lecture_with_narrations(data, lesson):
     """
     Enriches ANY length slide deck (10, 12, 14, 16+ slides dynamically constructed from content)
@@ -1910,6 +1924,10 @@ def enrich_lecture_with_narrations(data, lesson):
     # Spoken name of today's topic, said on the welcome slide only (not on every slide).
     lesson_topic = _short_lesson_topic(clean_title)
     series_name = course_title if course_title.lower().endswith('masterclass') else f"{course_title} masterclass"
+
+    from .ai_services import is_software_course
+    if not is_software_course(course_title):
+        return _plain_lecture(lesson, course_title, lesson_topic)
 
     # If slides_list is missing or too sparse, synthesize dynamic unbounded deck first
     if not data or "slides_list" not in data or len(data.get("slides_list", [])) < 8:

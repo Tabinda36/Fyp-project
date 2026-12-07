@@ -84,7 +84,7 @@ def build_lesson_player_context(request, lesson_id):
         pdata = lesson.presentation_data if isinstance(lesson.presentation_data, dict) else {}
         slides_list = pdata.get('slides_list', [])
         # Ensure all dynamic slides (13+ slides) from content/syllabus are generated & matched with PPT
-        if not pdata or len(slides_list) < 10:
+        if not pdata or (len(slides_list) < 10 and pdata.get('source') not in ('uploaded_ppt', 'plain')):
             lecture_data = build_dynamic_slides_from_content(lesson)
             pdata = enrich_lecture_with_narrations(lecture_data, lesson)
             try:
@@ -93,7 +93,7 @@ def build_lesson_player_context(request, lesson_id):
             except Exception:
                 pass
             slides_list = pdata.get('slides_list', [])
-        elif pdata.get('narration_version', 1) < NARRATION_VERSION:
+        elif pdata.get('source') != 'uploaded_ppt' and pdata.get('narration_version', 1) < NARRATION_VERSION:
             # Deck is fine but its spoken narration uses older templates (e.g. repeating the lesson
             # title on every slide): refresh the narration only, keeping the slides as they are.
             pdata = enrich_lecture_with_narrations(pdata, lesson)
@@ -217,7 +217,9 @@ def resolve_assignment_lesson(request, lesson_id=None):
 
     lesson = None
     if lesson_id:
-        lesson = DailyLesson.objects.filter(id=lesson_id, generated_course=active_course).first()
+        lesson = DailyLesson.objects.filter(id=lesson_id, generated_course__user=request.user).first()
+        if lesson:
+            active_course = lesson.generated_course
 
     if not lesson:
         lesson = current_lesson(active_course, request.user, AssignmentSubmission)
@@ -263,6 +265,10 @@ def submit_assignment(request, state, post, files):
     uploaded_file = files.get('file_submission')
     output_image = files.get('output_image')  # optional screenshot of the program output
 
+    if state['is_expired']:
+        messages.error(request, "The deadline for this assignment has passed.")
+        return False
+
     if not submission_text and not uploaded_file and not output_image:
         messages.error(request, "Please provide source code/notes or upload a completed solution file.")
         return False
@@ -301,8 +307,9 @@ def submit_assignment(request, state, post, files):
     )
 
     # Rubric Evaluation: Do not give zero for copy risk; evaluate rubric fairly and flag for admin
-    eval_result = evaluate_submission_with_ai(lesson.title, submission_text, uploaded_file, output_image=output_image)
-    score_val = min(10, max(2, int(eval_result.get('score', 4)) * 2))  # Scale to 10 marks
+    eval_result = evaluate_submission_with_ai(lesson.title, submission_text, uploaded_file, output_image=output_image,
+                                              question=assignment_prompt)
+    score_val = min(10, max(0, int(eval_result.get('score', 4)) * 2))  # Scale to 10 marks
     rubric_remarks = (
         f"Rubric Feedback: Scored {score_val}/10 marks. {eval_result.get('remarks', 'Good implementation.')} "
         f"[Integrity Review: {copy_risk} copy risk flagged for administrative verification]."
@@ -387,6 +394,8 @@ def resolve_quiz_lesson(request, lesson_id=None):
     lesson = None
     if lesson_id:
         lesson = DailyLesson.objects.filter(id=lesson_id, generated_course__user=request.user).first()
+        if lesson:
+            active_course = lesson.generated_course
 
     if not lesson and active_course:
         lesson = current_lesson(active_course, request.user, QuizSubmission)

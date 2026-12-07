@@ -174,6 +174,9 @@ def signup_start(request, data):
         send_verification_email(full_name, email, verification_code)
     except Exception as mail_err:
         logger.error(f"Mail sending failed: {mail_err}")
+        if not settings.DEBUG:
+            return {'ok': False, 'saved_data': data,
+                    'error': "We could not send the verification email. Please try again in a few minutes."}
         print(f"--- DEBUG VERIFICATION CODE FOR {email}: {verification_code} ---")
 
     return {
@@ -323,6 +326,12 @@ def resolve_course_suggestion(request):
     }
 
 
+def ensure_course_tiers(course):
+    """Build the three levels once; rebuilding on every visit overwrote the admin's edits."""
+    if not course.course_levels.exists():
+        create_course_tiers_and_curriculum(course)
+
+
 def handle_suggested_courses_action(request, data, ctx):
     """POST choices (b), (c1), (c2). Adds Django messages exactly like the view.
 
@@ -337,7 +346,7 @@ def handle_suggested_courses_action(request, data, ctx):
         # Choice (b): Start the suggested course
         if action == 'start_suggested':
             chosen_level = data.get('level', suggested_level or 'Beginner')
-            create_course_tiers_and_curriculum(suggested_course)
+            ensure_course_tiers(suggested_course)
             level_obj = CourseLevel.objects.filter(parent_course=suggested_course, level__iexact=chosen_level).first()
             if not level_obj:
                 level_obj = CourseLevel.objects.filter(parent_course=suggested_course).first()
@@ -358,7 +367,7 @@ def handle_suggested_courses_action(request, data, ctx):
             other_level = data.get('other_level', 'Beginner')
             other_course = AdminCourse.objects.filter(id=other_course_id, is_active=True).first()
             if other_course:
-                create_course_tiers_and_curriculum(other_course)
+                ensure_course_tiers(other_course)
                 level_obj = CourseLevel.objects.filter(parent_course=other_course, level__iexact=other_level).first()
                 if not level_obj:
                     level_obj = CourseLevel.objects.filter(parent_course=other_course).first()
@@ -381,6 +390,9 @@ def handle_suggested_courses_action(request, data, ctx):
             custom_level = data.get('custom_level', 'Beginner')
             custom_pace = data.get('custom_pace', 'Standard')
 
+            if '<' in custom_title or '>' in custom_title:
+                messages.error(request, "The course title cannot contain < or >.")
+                return '/suggested_courses/'
             if not custom_title:
                 messages.error(request, "Please enter a course title to generate.")
                 return '/suggested_courses/'
@@ -391,7 +403,7 @@ def handle_suggested_courses_action(request, data, ctx):
                     title=custom_title,
                     description=f"AI-generated personalized course on {custom_title}."
                 )
-            create_course_tiers_and_curriculum(admin_course)
+            ensure_course_tiers(admin_course)
 
             from ..ai_services import generate_course_with_gemini
             gen_course = generate_course_with_gemini(
@@ -425,7 +437,7 @@ def build_suggested_courses_context(request, ctx):
     # University benchmark tiers for the suggested course
     available_levels = []
     if suggested_course:
-        create_course_tiers_and_curriculum(suggested_course)
+        ensure_course_tiers(suggested_course)
         available_levels = suggested_course.course_levels.filter(is_active=True).order_by('id')
 
     return {

@@ -121,7 +121,7 @@ def generate_curriculum_with_gemini(course_level):
         from google import genai
         from google.genai import types
 
-        client = genai.Client(api_key=api_key, http_options={'timeout': 15.0})
+        client = genai.Client(api_key=api_key, http_options={'timeout': 120000})
         level_name = course_level.level
         benchmark_config = BENCHMARK_PROMPT_GUIDES.get(level_name, BENCHMARK_PROMPT_GUIDES['Beginner'])
         course_title = course_level.parent_course.title
@@ -205,11 +205,9 @@ Strictly return a valid JSON object matching this schema without markdown code b
 }}
 """
 
-        import concurrent.futures
-
         def _call_gemini_curriculum():
             return client.models.generate_content(
-                model='gemini-2.5-flash',
+                model=settings.GEMINI_MODEL,
                 contents=prompt,
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
@@ -217,9 +215,7 @@ Strictly return a valid JSON object matching this schema without markdown code b
                 )
             )
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(_call_gemini_curriculum)
-            response = future.result(timeout=10)
+        response = _call_gemini_curriculum()
 
         clean_text = re.sub(r'```json\s*|```\s*', '', response.text).strip()
         data = json.loads(clean_text)

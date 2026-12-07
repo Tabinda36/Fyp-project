@@ -185,6 +185,11 @@ def get_course_level(slug):
     return get_object_or_404(CourseLevel.objects.select_related('parent_course'), slug=slug)
 
 
+def apply_ai_plan(course_level):
+    from ..course_tier_service import apply_ai_plan as apply
+    apply(course_level)
+
+
 def regenerate_message(course_level):
     return f"Deep university curriculum regenerated for {course_level.title} [{course_level.benchmark}]!"
 
@@ -193,6 +198,7 @@ def regenerate_level_curriculum(course_level):
     """Body of `admin_regenerate_deep_curriculum`. Returns the success message."""
     from ..deep_curriculum_service import generate_deep_university_curriculum
     generate_deep_university_curriculum(course_level, force=True, use_ai=True)
+    apply_ai_plan(course_level)
     return regenerate_message(course_level)
 
 
@@ -208,6 +214,7 @@ def prepare_level_detail(course_level, force_regen):
         from ..deep_curriculum_service import generate_deep_university_curriculum
         generate_deep_university_curriculum(course_level, force=force_regen, use_ai=True)
         if force_regen:
+            apply_ai_plan(course_level)
             return regenerate_message(course_level)
     return None
 
@@ -216,7 +223,8 @@ def build_level_detail_context(course_level):
     modules = CourseModule.objects.filter(course_level=course_level).prefetch_related('lessons').order_by('order')
     all_lessons = AcademicLesson.objects.filter(course_level=course_level).select_related('module').order_by('module__order', 'order')
     all_slides = PresentationSlide.objects.filter(course_level=course_level).order_by('slide_number')
-    daily_lessons = DailyLesson.objects.filter(course_level=course_level).order_by('day_number').select_related('task')
+    daily_lessons = DailyLesson.objects.filter(
+        course_level=course_level, generated_course__isnull=True).order_by('day_number').select_related('task')
     enrolled_count = GeneratedCourse.objects.filter(
         Q(course_level=course_level) | (Q(admin_course=course_level.parent_course) & Q(level__iexact=course_level.level))
     ).values('user').distinct().count()

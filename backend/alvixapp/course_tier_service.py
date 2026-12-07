@@ -77,7 +77,7 @@ TIER_CONFIGS = [
 ]
 
 
-def create_course_tiers_and_curriculum(admin_course, force=False):
+def create_course_tiers_and_curriculum(admin_course, force=False, use_ai=False):
     """
     Ensures that for a given AdminCourse, all 3 distinct Tier records
     (Beginner: Harvard, Intermediate: MIT, Advanced: Stanford & CMU)
@@ -135,7 +135,7 @@ def create_course_tiers_and_curriculum(admin_course, force=False):
             level_name=level_name,
             benchmark_name=benchmark_name,
             course_type=norm_type,
-            use_ai=False
+            use_ai=use_ai
         )
         level_obj.content_topics = content_topics
         level_obj.benchmark = benchmark_name
@@ -211,6 +211,29 @@ def create_course_tiers_and_curriculum(admin_course, force=False):
         created_levels.append(level_obj)
 
     return created_levels
+
+
+def apply_ai_plan(course_level):
+    """Writes a fresh AI lesson plan onto the existing admin and student lessons (submissions stay).
+    Returns False, changing nothing, when the AI did not produce a valid plan."""
+    from .ai_services import generate_level_content_and_plan_with_ai
+    admin_course = course_level.parent_course
+    course_type = admin_course.course_type or 'Mixed'
+    topics, plan, _, model, _ = generate_level_content_and_plan_with_ai(
+        admin_course, course_level.level, course_level.benchmark, course_type)
+    if model != settings.GEMINI_MODEL:
+        return False
+    course_level.content_topics = topics
+    course_level.save(update_fields=['content_topics'])
+    for day, info in enumerate(plan, start=1):
+        for lesson in DailyLesson.objects.filter(course_level=course_level, day_number=day):
+            lesson.title, lesson.content = info['title'], info['content']
+            if (lesson.presentation_data or {}).get('source') != 'uploaded_ppt':
+                lesson.presentation_data = {}
+            lesson.save(update_fields=['title', 'content', 'presentation_data'])
+            LessonTask.objects.update_or_create(lesson=lesson, defaults={
+                'assignment_question': info['assignment'], 'assignment_data': {}, 'quiz_data': info['quiz']})
+    return True
 
 
 def sync_student_lessons_from_canonical(gen_course):

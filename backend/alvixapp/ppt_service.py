@@ -255,7 +255,7 @@ Respond in valid JSON format with exactly these four keys:
 }}
 """
         response = client.models.generate_content(
-            model='gemini-2.5-flash',
+            model=settings.GEMINI_MODEL,
             contents=prompt,
             config={'response_mime_type': 'application/json'}
         )
@@ -1058,6 +1058,11 @@ def process_lesson_ppt_upload(lesson, uploaded_file):
     payload = generate_and_save_admin_lesson_ppt_and_audio(
         lesson, generate_audio=True, use_ai=True, slides_override=slides, source='uploaded_ppt'
     )
+    # Students already enrolled have their own copy of the lesson: give them the new deck too.
+    if lesson.course_level_id and not lesson.generated_course_id:
+        DailyLesson.objects.filter(
+            course_level=lesson.course_level, day_number=lesson.day_number, generated_course__isnull=False
+        ).update(presentation_data=payload, ppt_file=lesson.ppt_file.name)
     player = build_player_payload(payload)
     return {
         'success': True,

@@ -6,6 +6,7 @@ up-to-date Certificate records for enrolled students.
 """
 
 import logging
+import secrets
 from datetime import timedelta
 from django.conf import settings
 from django.utils import timezone
@@ -51,7 +52,7 @@ def calculate_course_performance(user, generated_course):
 
     day_evaluations = []
     total_day_percentages = 0.0
-    completed_days_count = 0
+    completed_days_count = fully_done_count = 0
     total_watch_seconds = 0
     total_assignments_submitted = 0
     total_quizzes_submitted = 0
@@ -115,6 +116,8 @@ def calculate_course_performance(user, generated_course):
         is_day_done = (lesson.is_completed or lesson.watch_time_completed or (ast_sub is not None and quiz_sub is not None))
         if is_day_done:
             completed_days_count += 1
+        if lesson.watch_time_completed and ast_sub is not None and quiz_sub is not None:
+            fully_done_count += 1
 
         day_max = round(100.0 / total_days, 2)
         day_sc = round((day_score_pct / 100.0) * day_max, 2)
@@ -175,7 +178,7 @@ def calculate_course_performance(user, generated_course):
     pass_mark = getattr(settings, 'COURSE_PASS_MARK', 35)
     is_course_completed = (completed_days_count >= total_days and total_days > 0)
     has_passed = (overall_percentage >= pass_mark)
-    certificate_unlocked = (is_course_completed and has_passed)
+    certificate_unlocked = (total_days > 0 and fully_done_count >= total_days and has_passed)
 
     return {
         'total_days': total_days,
@@ -189,7 +192,7 @@ def calculate_course_performance(user, generated_course):
         'overall_percentage': overall_percentage,
         'performance_grade': grade,
         'grade': grade,
-        'remaining_lessons': max(0, total_days - completed_days_count),
+        'remaining_lessons': max(0, total_days - fully_done_count),
         'score_gap': max(0.0, round(pass_mark - overall_percentage, 1)),
         'total_watch_seconds': total_watch_seconds,
         'total_assignments_submitted': total_assignments_submitted,
@@ -261,11 +264,20 @@ def update_or_create_student_certificate(user, generated_course, request=None):
     duration_days = max(1, (current_date - start_date).days + 1)
 
     # Unique Certificate ID: ALV-CERT-YEAR-COURSEID-USERID
-    year = timezone.now().year
-    cert_id = f"ALV-CERT-{year}-{generated_course.id:04d}-{user.id:04d}"
+    # An issued ID never changes; new IDs end in a random part so they cannot be guessed.
+    existing = Certificate.objects.filter(user=user, course=generated_course).first()
+    if existing:
+        cert_id = existing.certificate_id
+        if existing.is_unlocked:
+            current_date, duration_days = existing.current_date, existing.duration_days
+    else:
+        cert_id = (f"ALV-CERT-{timezone.now().year}-{generated_course.id:04d}-{user.id:04d}-"
+                   f"{secrets.token_hex(3).upper()}")
 
     # Build verification URL
-    if request:
+    if settings.SITE_URL:
+        base_url = settings.SITE_URL
+    elif request:
         base_url = request.build_absolute_uri('/')[:-1]
     else:
         base_url = "http://127.0.0.1:8000"

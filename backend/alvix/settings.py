@@ -34,7 +34,9 @@ def env_list(name, default=''):
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
 
 # Defaults to True for local development; set DJANGO_DEBUG=False in production.
-DEBUG = env_bool('DJANGO_DEBUG', True)
+DEBUG = env_bool('DJANGO_DEBUG', False)
+SITE_URL = os.environ.get('SITE_URL', '').rstrip('/')  # public frontend URL used in certificate links
+GEMINI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-3.5-flash-lite')
 
 ALLOWED_HOSTS = env_list('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1,testserver')
 
