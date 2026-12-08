@@ -196,7 +196,7 @@ class LevelDetailTests(AdminCoursesApiBase):
 
     def test_regenerate_query(self):
         self.login_admin()
-        with patch(DEEP) as deep:
+        with patch(DEEP) as deep, patch('alvixapp.ai_helpers.get_gemini_api_key', return_value=''):
             body = self.client.get(f'{BASE}/levels/{self.level.slug}/', {'regenerate': '1'}).json()
         deep.assert_called_once_with(self.level, force=True, use_ai=True)
         self.assertEqual(body['redirect'], f'/admindashboard/level/{self.level.slug}/course/')
@@ -204,7 +204,7 @@ class LevelDetailTests(AdminCoursesApiBase):
 
     def test_regenerate_post(self):
         self.login_admin()
-        with patch(DEEP) as deep:
+        with patch(DEEP) as deep, patch('alvixapp.ai_helpers.get_gemini_api_key', return_value=''):
             body = self.client.post(f'{BASE}/levels/{self.level.slug}/regenerate/').json()
         deep.assert_called_once()
         self.assertTrue(body['ok'])

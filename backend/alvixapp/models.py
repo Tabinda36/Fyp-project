@@ -371,6 +371,8 @@ class CourseLevel(models.Model):
     is_active = models.BooleanField(default=True)
     is_deep_generated = models.BooleanField(default=False)
     content_topics = models.JSONField(default=list, blank=True, help_text="List of main topics with 4 to 8 study bullets each")
+    curriculum_version = models.PositiveIntegerField(
+        default=0, help_text="Version of the tier-content rules that built this tier (older ones are rebuilt)")
     total_modules_count = models.PositiveIntegerField(default=0)
     total_lessons_count = models.PositiveIntegerField(default=0)
     total_slides_count = models.PositiveIntegerField(default=0)

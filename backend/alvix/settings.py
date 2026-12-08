@@ -116,8 +116,10 @@ WSGI_APPLICATION = 'alvix.wsgi.application'
 # PostgreSQL (Supabase) is used when DB_HOST is set; otherwise local SQLite.
 if os.environ.get('DB_HOST'):
     DB_PORT = os.environ.get('DB_PORT', '5432')
-    # Supabase transaction pooler (port 6543): connections are shared per transaction, so
-    # Django must not keep them open, use server-side cursors or prepared statements.
+    # Supabase transaction pooler (port 6543): connections are shared per transaction, so Django
+    # must not use server-side cursors or prepared statements. Keeping our own connection to the
+    # pooler open between requests is fine and saves a TLS handshake to Supabase on every request
+    # (set DB_CONN_MAX_AGE=0 to open a new connection per request again).
     DB_TRANSACTION_POOLER = env_bool('DB_TRANSACTION_POOLER', DB_PORT == '6543')
     _db_options = {
         'sslmode': os.environ.get('DB_SSLMODE', 'require'),
@@ -133,7 +135,7 @@ if os.environ.get('DB_HOST'):
             'NAME': os.environ.get('DB_NAME', 'postgres'),
             'USER': os.environ.get('DB_USER', 'postgres'),
             'PASSWORD': os.environ.get('DB_PASSWORD', ''),
-            'CONN_MAX_AGE': 0 if DB_TRANSACTION_POOLER else int(os.environ.get('DB_CONN_MAX_AGE', '60')),
+            'CONN_MAX_AGE': int(os.environ.get('DB_CONN_MAX_AGE', '60')),
             'CONN_HEALTH_CHECKS': True,
             'DISABLE_SERVER_SIDE_CURSORS': DB_TRANSACTION_POOLER,
             'OPTIONS': _db_options,

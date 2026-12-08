@@ -8,7 +8,7 @@ from django.test import TestCase
 
 from .ai_services import UNIVERSITY_LEVEL_TOPICS, get_curated_level_content_and_plan
 from .course_tier_service import create_course_tiers_and_curriculum, fetch_and_enroll_student_in_level
-from .models import AdminCourse, CourseLevel, CourseModule, DailyLesson, QuizSubmission
+from .models import AdminCourse, CourseLevel, CourseModule, DailyLesson, LessonTask, QuizSubmission
 from .tier_curriculum import (
     DOMAIN_TIER_TOPICS, TIER_ORDER, TIER_PROFILES, course_domain, domain_tier_topics,
 )
@@ -156,9 +156,21 @@ class RebuildTierContentCommandTests(TestCase):
         self.enrolment.refresh_from_db()
         self.assertEqual(self.enrolment.content_topics, self.level.content_topics)
 
-    def test_without_include_students_student_copies_stay_as_they_were(self):
-        old_title = self.student_day1.title
+    def test_submitted_day_keeps_the_quiz_the_student_answered(self):
+        answered = self.student_day1.task.quiz_data
         self.run_command('--course', str(self.course.pk))
         self.student_day1.refresh_from_db()
-        self.assertEqual(self.student_day1.title, old_title)
+        canonical = DailyLesson.objects.get(course_level=self.level, generated_course__isnull=True, day_number=1)
+        self.assertEqual(self.student_day1.title, canonical.title)
+        self.assertEqual(LessonTask.objects.get(lesson=self.student_day1).quiz_data, answered)
+        day2 = DailyLesson.objects.get(generated_course=self.enrolment, day_number=2)
+        canonical2 = DailyLesson.objects.get(course_level=self.level, generated_course__isnull=True, day_number=2)
+        self.assertEqual(day2.task.quiz_data, canonical2.task.quiz_data)
+
+    def test_stale_only_rebuilds_old_tiers_once(self):
+        CourseLevel.objects.filter(parent_course=self.course).update(curriculum_version=0)
+        out = self.run_command('--stale-only')
+        self.assertIn('ETH Zurich', out)
+        self.assertFalse(CourseLevel.objects.filter(curriculum_version=0).exists())
+        self.assertIn('All course tiers are current', self.run_command('--stale-only'))
 

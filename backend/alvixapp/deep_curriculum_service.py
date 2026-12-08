@@ -23,7 +23,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils.text import slugify
 
-from .tier_curriculum import course_domain, tier_profile, tier_scope_summary
+from .tier_curriculum import tier_profile, tier_scope_summary
 from .models import (
     AdminCourse,
     CourseLevel,
@@ -263,7 +263,7 @@ def generate_academic_engine_curriculum(course_level):
     # Slide 1: Deck Title
     all_slides_data.append({
         "slide_number": 1,
-        "title": f"{course_title}: Comprehensive {level_name} Lecture Series",
+        "title": f"{course_title}: {level_name} Lecture Series ({tier_profile(level_name)['scope']})",
         "bullet_points": [
             f"Academic Benchmark: {benchmark_config['benchmark_title']}",
             f"Curriculum Level: {level_name} Mastery",
@@ -284,8 +284,11 @@ def generate_academic_engine_curriculum(course_level):
     # Slide 2: Course Roadmap
     all_slides_data.append({
         "slide_number": 2,
-        "title": "Curriculum Architecture & Roadmap",
+        "title": f"{level_name} Roadmap: {tier_profile(level_name)['scope'].capitalize()}",
         "bullet_points": [
+            f"Module {i}: {t.get('title')}" for i, t in enumerate(
+                [t for t in (course_level.content_topics or []) if t.get('title')][:5], start=1)
+        ] or [
             "Deconstructing mechanical execution realities and underlying abstractions",
             "Progressive complexity ramp: from mental models to high-throughput systems",
             "Synchronized hands-on engineering challenges and formal verification labs",
@@ -355,10 +358,11 @@ def generate_academic_engine_curriculum(course_level):
         }
     ]
 
-    # Non-computer-science courses: build the modules from this tier's course-specific topics
-    # (set by course_tier_service before the deep curriculum runs) instead of the CS modules.
+    # Build the modules from this tier's own topics (set by course_tier_service before the deep
+    # curriculum runs), so the three tiers never share modules, lessons or slides. The fixed
+    # module list above is only for a level that has no topics yet.
     level_topics = [t for t in (course_level.content_topics or []) if t.get('title') and t.get('bullets')]
-    if course_domain(course_title) != 'cs' and len(level_topics) >= 3:
+    if len(level_topics) >= 3:
         module_configs = [
             {
                 'order': idx,
@@ -640,7 +644,7 @@ print(f"Executed with zero errors: {{output['status']}}")
     # Final Capstone Lecture Slide
     all_slides_data.append({
         "slide_number": current_slide_num,
-        "title": f"{course_title}: Capstone Laboratory Specification",
+        "title": f"{course_title}: {level_name} Capstone — {tier_profile(level_name)['overview_focus']}",
         "bullet_points": [
             f"Capstone Target: Full verification against {benchmark_config['benchmark_title']}",
             "Integration: Combining all modular engines into a unified deployable system",
@@ -667,6 +671,32 @@ print(f"Executed with zero errors: {{output['status']}}")
 # 4. DATABASE ORCHESTRATION & SYNC ENGINE
 # ==============================================================================
 
+def link_day_lessons_to_modules(course_level):
+    """Links each admin (canonical) day lesson to the module of its topic and to one academic
+    lesson of that module (days of the same topic take its lessons in turn)."""
+    from .lecture_deck import lesson_topic_name
+    modules = list(CourseModule.objects.filter(course_level=course_level).prefetch_related('lessons')
+                   .order_by('order'))
+    if not modules:
+        return
+    seen = {}
+    changed = []
+    for lesson in DailyLesson.objects.filter(course_level=course_level, generated_course__isnull=True
+                                             ).order_by('day_number'):
+        topic = lesson_topic_name(lesson.title).lower()
+        module = next((m for m in modules if topic and topic in m.title.lower()), None)
+        if module is None:
+            module = modules[min(len(modules) - 1, (lesson.day_number - 1) * len(modules) // 12)]
+        academic = sorted(module.lessons.all(), key=lambda l: l.order)
+        pick = academic[seen.get(module.id, 0) % len(academic)] if academic else None
+        seen[module.id] = seen.get(module.id, 0) + 1
+        if lesson.module_id != module.id or lesson.academic_lesson_id != (pick.id if pick else None):
+            lesson.module, lesson.academic_lesson = module, pick
+            changed.append(lesson)
+    if changed:
+        DailyLesson.objects.bulk_update(changed, ['module', 'academic_lesson'])
+
+
 def generate_deep_university_curriculum(course_level, force=False, use_ai=True):
     """
     Ensures that for a given CourseLevel, the full academic hierarchy:
@@ -678,7 +708,10 @@ def generate_deep_university_curriculum(course_level, force=False, use_ai=True):
     """
     # Check if already generated
     has_modules = CourseModule.objects.filter(course_level=course_level).exists()
-    has_slides = PresentationSlide.objects.filter(course_level=course_level).exists()
+    # Only the tier's own curriculum slides: lesson decks and students' copies (daily_lesson set)
+    # are not part of it, and must survive a regeneration.
+    template_slides = PresentationSlide.objects.filter(course_level=course_level, daily_lesson__isnull=True)
+    has_slides = template_slides.exists()
 
     if has_modules and has_slides and not force:
         logger.info(f"Curriculum already deeply generated for {course_level.title}.")
@@ -697,7 +730,7 @@ def generate_deep_university_curriculum(course_level, force=False, use_ai=True):
         # Clear existing deep models if force
         if force:
             CourseModule.objects.filter(course_level=course_level).delete()
-            PresentationSlide.objects.filter(course_level=course_level).delete()
+            template_slides.delete()
 
         created_lessons = []
         total_modules_count = 0
@@ -759,7 +792,7 @@ def generate_deep_university_curriculum(course_level, force=False, use_ai=True):
             for idx, acad_lesson in enumerate(created_lessons, start=1):
                 # Rich presentation data for PPT generator
                 slide_deck = []
-                for s in PresentationSlide.objects.filter(course_level=course_level):
+                for s in template_slides.order_by('slide_number'):
                     slide_deck.append({
                         "slide_number": s.slide_number,
                         "title": s.title,
@@ -815,6 +848,9 @@ def generate_deep_university_curriculum(course_level, force=False, use_ai=True):
                         'quiz_data': acad_lesson.quiz_data
                     }
                 )
+
+        # Point the existing day lessons at the (new) modules and academic lessons of their topic.
+        link_day_lessons_to_modules(course_level)
 
         # 4. Update CourseLevel Metadata
         course_level.is_deep_generated = True

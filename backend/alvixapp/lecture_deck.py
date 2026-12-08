@@ -285,7 +285,7 @@ def topic_assignment_and_quiz(course_title, level_name, day, topic_title, focus,
     second = focus[1] if len(focus) > 1 else first
     options, answer = _options(second, wrong_answers(day + 3), day + 1)
     quiz.append({
-        'question': f"Which point will you practise in the Day {day} assignment?",
+        'question': f"Which point of '{topic_title}' will you practise in the Day {day} assignment?",
         'options': options, 'correct_answer': answer,
         'explanation': f"The assignment asks you to apply '{second}' in a small practice piece for {course_title}.",
     })
@@ -374,7 +374,11 @@ def lesson_context(lesson):
     }
 
 
-def _code_examples(lesson):
+def _code_examples(lesson, course_title=''):
+    """Real code for programming courses only (a design or general course gets none)."""
+    from .ai_services import is_software_course
+    if not is_software_course(course_title):
+        return []
     examples = []
     academic = getattr(lesson, 'academic_lesson', None)
     for c in (getattr(academic, 'code_examples', None) or []):
@@ -487,7 +491,7 @@ def build_topic_deck(lesson, base_data=None):
         'key_invariants': [guide['rule']],
     })
 
-    for idx, example in enumerate(_code_examples(lesson), start=1):
+    for idx, example in enumerate(_code_examples(lesson, course_title), start=1):
         slides.append({
             'type': 'code',
             'badge': f"CODE EXAMPLE {idx}",

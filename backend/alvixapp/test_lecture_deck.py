@@ -223,3 +223,95 @@ class PlayerPayloadTests(TestCase):
         again = ensure_lesson_slides_and_explanations(lesson, generate_audio=False)
         self.assertEqual([s['title'] for s in again['slides_list']], [s['title'] for s in payload['slides_list']])
 
+
+
+class AdminTierPageTests(TestCase):
+    """Everything the admin tier page shows differs between the three tiers."""
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser('boss', 'boss@example.com', 'x')
+        self.client.force_login(self.admin)
+
+    def page(self, level):
+        return self.client.get(f'/api/v1/admin-courses/levels/{level.slug}/').json()
+
+    def parts(self, data):
+        import re
+        tier_words = r'(?i)day \d+|beginner|intermediate|advanced|eth zurich|imperial college london|\bmit\b|part \d+ of \d+'
+
+        def norm(text):
+            return re.sub(r'\s+', ' ', re.sub(tier_words, '', str(text))).strip().lower()
+        return {
+            'daily lessons': {norm(d['title']) for d in data['daily_lessons']},
+            'modules': {norm(m['title']) for m in data['modules']},
+            'academic lessons': {norm(l['title']) for m in data['modules'] for l in m['lessons']},
+            'slides': {norm(s['title']) for s in data['all_slides']},
+            'quiz questions': {norm(q['question']) for d in data['daily_lessons'] for q in d['quiz_data']},
+            'assignments': {norm(d['assignment_question']) for d in data['daily_lessons']},
+        }
+
+    def assert_tiers_distinct(self, course):
+        levels = list(CourseLevel.objects.filter(parent_course=course).order_by('id'))
+        self.assertEqual(len(levels), 3)
+        with no_gemini():
+            parts = {level.level: self.parts(self.page(level)) for level in levels}
+        names = list(parts)
+        for key in parts[names[0]]:
+            for i in range(3):
+                self.assertTrue(parts[names[i]][key], (course.title, names[i], key))
+                for j in range(i + 1, 3):
+                    shared = parts[names[i]][key] & parts[names[j]][key]
+                    self.assertFalse(shared, (course.title, key, names[i], names[j], sorted(shared)[:3]))
+
+    def test_new_courses_have_three_different_tiers(self):
+        for title in ('Python Programming', 'Graphical designing', 'Full-Stack Web Development', 'Cooking Basics'):
+            self.assert_tiers_distinct(make_course(title))
+
+    def test_old_identical_tiers_are_repaired_on_deploy(self):
+        from io import StringIO
+        from django.core.management import call_command
+        from .ai_services import UNIVERSITY_LEVEL_TOPICS
+        course = make_course('Graphical designing')
+        # Old data: every tier got the same CS topics and was built by older rules.
+        for level in CourseLevel.objects.filter(parent_course=course):
+            level.content_topics = [{'title': t['title'], 'bullets': t['bullets']}
+                                    for t in UNIVERSITY_LEVEL_TOPICS['Beginner']]
+            level.curriculum_version = 0
+            level.save()
+        beginner = CourseLevel.objects.get(parent_course=course, level='Beginner')
+        student = User.objects.create_user('learner', password='x')
+        with no_gemini():
+            enrolment = fetch_and_enroll_student_in_level(student, beginner)
+        day1 = DailyLesson.objects.get(generated_course=enrolment, day_number=1)
+        day1.is_completed = True
+        day1.save()
+        QuizSubmission.objects.create(user=student, lesson=day1, score=2, percentage=66)
+
+        with no_gemini():
+            call_command('rebuild_tier_content', '--stale-only', '--no-ai', stdout=StringIO())
+
+        self.assert_tiers_distinct(course)
+        beginner.refresh_from_db()
+        self.assertIn('Colour Theory', [t['title'] for t in beginner.content_topics])
+        day1.refresh_from_db()
+        self.assertTrue(day1.is_completed)
+        self.assertTrue(QuizSubmission.objects.filter(lesson=day1).exists())
+        self.assertEqual(day1.title, canonical(course, day=1).title)
+
+    def test_regenerate_keeps_lesson_and_student_slides(self):
+        from .models import PresentationSlide
+        course = make_course('Data Analytics')
+        level = CourseLevel.objects.get(parent_course=course, level='Advanced')
+        student = User.objects.create_user('learner', password='x')
+        with no_gemini():
+            enrolment = fetch_and_enroll_student_in_level(student, level)
+        mine = DailyLesson.objects.filter(generated_course=enrolment).first()
+        PresentationSlide.objects.create(daily_lesson=mine, course_level=level, title='Student copy')
+        with no_gemini():
+            body = self.client.post(f'/api/v1/admin-courses/levels/{level.slug}/regenerate/').json()
+        self.assertTrue(body['ok'])
+        self.assertTrue(PresentationSlide.objects.filter(title='Student copy').exists())
+        with no_gemini():
+            data = self.page(level)
+        self.assertNotIn('Student copy', [s['title'] for s in data['all_slides']])
+        self.assertTrue(all(d['module_title'] for d in data['daily_lessons']))

@@ -198,9 +198,8 @@ def regenerate_message(course_level):
 
 def regenerate_level_curriculum(course_level):
     """Body of `admin_regenerate_deep_curriculum`. Returns the success message."""
-    from ..deep_curriculum_service import generate_deep_university_curriculum
-    generate_deep_university_curriculum(course_level, force=True, use_ai=True)
-    apply_ai_plan(course_level)
+    from ..course_tier_service import rebuild_level
+    rebuild_level(course_level, use_ai=True)
     return regenerate_message(course_level)
 
 
@@ -209,22 +208,23 @@ def prepare_level_detail(course_level, force_regen):
     Returns the success message when a forced regeneration happened (caller redirects to itself)."""
     has_deep_content = (
         CourseModule.objects.filter(course_level=course_level).exists() and
-        PresentationSlide.objects.filter(course_level=course_level).exists()
+        PresentationSlide.objects.filter(course_level=course_level, daily_lesson__isnull=True).exists()
     )
 
-    if not has_deep_content or force_regen:
+    if force_regen:
+        return regenerate_level_curriculum(course_level)
+    if not has_deep_content:
         from ..deep_curriculum_service import generate_deep_university_curriculum
-        generate_deep_university_curriculum(course_level, force=force_regen, use_ai=True)
-        if force_regen:
-            apply_ai_plan(course_level)
-            return regenerate_message(course_level)
+        generate_deep_university_curriculum(course_level, force=False, use_ai=True)
     return None
 
 
 def build_level_detail_context(course_level):
     modules = CourseModule.objects.filter(course_level=course_level).prefetch_related('lessons').order_by('order')
     all_lessons = AcademicLesson.objects.filter(course_level=course_level).select_related('module').order_by('module__order', 'order')
-    all_slides = PresentationSlide.objects.filter(course_level=course_level).order_by('slide_number')
+    # The tier's curriculum slides only (not lesson decks or students' copies).
+    all_slides = PresentationSlide.objects.filter(
+        course_level=course_level, daily_lesson__isnull=True).order_by('slide_number')
     daily_lessons = DailyLesson.objects.filter(
         course_level=course_level, generated_course__isnull=True).order_by('day_number').select_related('task')
     enrolled_count = GeneratedCourse.objects.filter(

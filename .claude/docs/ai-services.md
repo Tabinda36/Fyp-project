@@ -41,6 +41,13 @@ All modules are in `alvixapp/`. SDK: `google-genai` (`genai.Client(api_key=...).
 - `DECK_VERSION`: saved generated decks from an older version are rebuilt on the next view, and their old narration audio is deleted. Decks from uploaded PowerPoints are never rebuilt.
 - Admin and student lessons match:
   - A student's lesson page shows the deck of the admin (canonical) lesson for the same tier and day.
-  - `align_student_lesson` copies the title, text, module links and assignment/quiz on every fetch or sync.
+  - `sync_student_lessons_from_canonical` copies the title, text, module links and assignment/quiz on every fetch or sync.
   - Once a student has submitted for a day, that day's assignment and quiz stay as they were.
   - Progress is never touched.
+
+## Tier rebuilds (`course_tier_service.rebuild_level`)
+- `rebuild_level(level, use_ai)` runs in this order: topics and day lessons (AI, or the built-in curriculum when AI is off or fails), then modules, academic lessons and curriculum slides from those topics (`link_day_lessons_to_modules`), then `sync_level_students`. The admin Regenerate button uses it.
+- The backup curriculum builder makes modules from the tier's own topics for every course, CS included, so tiers never share modules, lessons or slides.
+- Curriculum slides are the `PresentationSlide` rows with `daily_lesson` null. The admin view, the "already generated" check and force-regenerate only touch those, never lesson decks or students' copies.
+- `CourseLevel.curriculum_version` against `CURRICULUM_VERSION`: the Docker start command runs `rebuild_tier_content --stale-only --no-ai` in the background on every deploy, which rebuilds tiers built by older rules once. Bump `CURRICULUM_VERSION` whenever the tier-content rules change.
+- `sync_student_lessons_from_canonical` runs a fixed number of queries (about 10–13) rather than several per lesson.

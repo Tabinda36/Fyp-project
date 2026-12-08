@@ -20,6 +20,10 @@ from .models import (
 )
 from .ppt_generator import enrich_lecture_with_narrations
 
+# Bump when the rules that build tier content change: tiers built by an older version are rebuilt
+# (see `rebuild_tier_content --stale-only`, run in the background on every deploy).
+CURRICULUM_VERSION = 1
+
 logger = logging.getLogger(__name__)
 
 TIER_CONFIGS = [
@@ -140,7 +144,10 @@ def create_course_tiers_and_curriculum(admin_course, force=False, use_ai=False):
             course_type=norm_type,
             use_ai=use_ai
         )
+        # New topics mean the tier's modules and curriculum slides must be rebuilt from them.
+        topics_changed = level_obj.content_topics != content_topics
         level_obj.content_topics = content_topics
+        level_obj.curriculum_version = CURRICULUM_VERSION
         level_obj.benchmark = benchmark_name
         level_obj.benchmark_description = benchmark_desc
         level_obj.title = f"{course_title} - {level_name} Level"
@@ -210,13 +217,58 @@ def create_course_tiers_and_curriculum(admin_course, force=False, use_ai=False):
         # Ensure deep academic hierarchy (Modules, Lessons, 20+ Slides)
         try:
             from .deep_curriculum_service import generate_deep_university_curriculum
-            generate_deep_university_curriculum(level_obj, force=force, use_ai=False)
+            generate_deep_university_curriculum(level_obj, force=force or topics_changed, use_ai=False)
         except Exception as e:
             logger.warning(f"Deep curriculum generation deferred: {e}")
 
         created_levels.append(level_obj)
 
     return created_levels
+
+
+def rebuild_level(course_level, use_ai=True):
+    """Rebuilds one tier completely, in order: its topics and day lessons (AI, or the built-in
+    curriculum when the AI is off or fails), then its modules, academic lessons and curriculum
+    slides from those topics, then every enrolled student's copy. Progress and submitted
+    assignments/quizzes are kept; uploaded PowerPoints are kept."""
+    from .ai_services import generate_level_content_and_plan_with_ai
+    from .deep_curriculum_service import generate_deep_university_curriculum
+    admin_course = course_level.parent_course
+    topics, plan, *_ = generate_level_content_and_plan_with_ai(
+        admin_course, course_level.level, course_level.benchmark, admin_course.course_type or 'Mixed',
+        use_ai=use_ai)
+    _apply_plan(course_level, topics, plan)
+    generate_deep_university_curriculum(course_level, force=True, use_ai=use_ai)
+    course_level.curriculum_version = CURRICULUM_VERSION
+    course_level.save(update_fields=['curriculum_version'])
+    sync_level_students(course_level)
+
+
+def _apply_plan(course_level, topics, plan):
+    """Writes a lesson plan onto the tier's admin lessons (creating or dropping days to match)."""
+    from .lecture_deck import forget_deck
+    course_level.content_topics = topics
+    course_level.save(update_fields=['content_topics'])
+    for day, info in enumerate(plan, start=1):
+        lesson = DailyLesson.objects.filter(course_level=course_level, day_number=day,
+                                            generated_course__isnull=True).order_by('id').first()
+        if lesson is None:
+            lesson = DailyLesson.objects.create(course_level=course_level, day_number=day, title=info['title'],
+                                                content=info['content'], is_unlocked=True)
+        elif (lesson.title, lesson.content) != (info['title'], info['content']):
+            lesson.title, lesson.content = info['title'], info['content']
+            lesson.save(update_fields=['title', 'content'])
+            forget_deck(lesson)
+        LessonTask.objects.update_or_create(lesson=lesson, defaults={
+            'assignment_question': info['assignment'], 'assignment_data': info.get('assignment_data') or {},
+            'quiz_data': info['quiz']})
+    DailyLesson.objects.filter(course_level=course_level, generated_course__isnull=True,
+                               day_number__gt=len(plan)).delete()
+
+
+def stale_levels():
+    """Tiers built by older tier-content rules."""
+    return CourseLevel.objects.filter(curriculum_version__lt=CURRICULUM_VERSION).select_related('parent_course')
 
 
 def apply_ai_plan(course_level):
@@ -229,34 +281,48 @@ def apply_ai_plan(course_level):
         admin_course, course_level.level, course_level.benchmark, course_type)
     if model != settings.GEMINI_MODEL:
         return False
+    from .lecture_deck import forget_deck
     course_level.content_topics = topics
     course_level.save(update_fields=['content_topics'])
     for day, info in enumerate(plan, start=1):
-        for lesson in DailyLesson.objects.filter(course_level=course_level, day_number=day):
+        for lesson in DailyLesson.objects.filter(course_level=course_level, day_number=day,
+                                                 generated_course__isnull=True):
             lesson.title, lesson.content = info['title'], info['content']
-            if (lesson.presentation_data or {}).get('source') != 'uploaded_ppt':
-                lesson.presentation_data = {}
-            lesson.save(update_fields=['title', 'content', 'presentation_data'])
+            lesson.save(update_fields=['title', 'content'])
+            forget_deck(lesson)
             LessonTask.objects.update_or_create(lesson=lesson, defaults={
                 'assignment_question': info['assignment'], 'assignment_data': {}, 'quiz_data': info['quiz']})
+    # Students get the new plan too (a day they already submitted keeps its questions).
+    sync_level_students(course_level)
     return True
+
+
+def sync_level_students(course_level):
+    """Brings every student enrolled in this tier in line with the admin's lessons."""
+    for gen_course in GeneratedCourse.objects.filter(course_level=course_level).select_related(
+            'course_level__parent_course'):
+        sync_student_lessons_from_canonical(gen_course)
 
 
 def sync_student_lessons_from_canonical(gen_course):
     """
-    Syncs or updates an enrolled student's DailyLessons from the canonical CourseLevel lessons.
-    Ensures all 10 academic units, assignments, quizzes, and 10-slide presentations clone immediately.
+    Makes an enrolled student's day lessons match the admin's (canonical) lessons of the level:
+    missing days are copied (with slides, assignment and quiz), existing days get the admin's
+    title, text, slides and module links, and their assignment/quiz too while the student has not
+    submitted them. Progress is never touched.
+
+    Works in a fixed, small number of queries (not a few per lesson): on the production database
+    every query is a network round trip.
     """
     course_level = gen_course.course_level
     if not course_level:
         return 0
 
-    canonical_lessons = DailyLesson.objects.filter(
-        course_level=course_level,
-        generated_course__isnull=True
-    ).order_by('day_number')
-    
-    canonical_count = canonical_lessons.count()
+    def load_canonical():
+        return list(DailyLesson.objects.filter(course_level=course_level, generated_course__isnull=True)
+                    .select_related('task').order_by('day_number', 'id'))
+
+    canonical_lessons = load_canonical()
     course_type = getattr(course_level.parent_course, 'course_type', None) or gen_course.course_type or 'Mixed'
     norm_type = 'Theoretical' if course_type == 'Theory' else course_type
     durations = getattr(settings, 'COURSE_PLAN_DURATIONS', {
@@ -265,137 +331,138 @@ def sync_student_lessons_from_canonical(gen_course):
         'Practical': 10,
         'Mixed': 12,
     })
-    expected_count = durations.get(norm_type, 12)
-    if canonical_count < expected_count:
+    if len(canonical_lessons) < durations.get(norm_type, 12):
         create_course_tiers_and_curriculum(course_level.parent_course)
-        canonical_lessons = DailyLesson.objects.filter(
-            course_level=course_level,
-            generated_course__isnull=True
-        ).order_by('day_number')
-        canonical_count = canonical_lessons.count()
+        canonical_lessons = load_canonical()
+    canonical_by_day = {}
+    for lesson in canonical_lessons:
+        canonical_by_day.setdefault(lesson.day_number, lesson)
+    canonical_count = len(canonical_by_day)
 
-    if course_level.content_topics:
-        gen_course.content_topics = course_level.content_topics
-    gen_course.course_type = norm_type
-    # The student's course always names the same course and tier as the admin's.
-    gen_course.level = course_level.level
-    gen_course.admin_course_id = course_level.parent_course_id
-    gen_course.save(update_fields=['content_topics', 'course_type', 'level', 'admin_course'])
+    # The student's course always names the same course, tier and topics as the admin's.
+    wanted = {
+        'content_topics': course_level.content_topics or gen_course.content_topics,
+        'course_type': norm_type,
+        'level': course_level.level,
+        'admin_course_id': course_level.parent_course_id,
+    }
+    changed = [name for name, value in wanted.items() if getattr(gen_course, name) != value]
+    if changed:
+        for name in changed:
+            setattr(gen_course, name, wanted[name])
+        gen_course.save(update_fields=[n[:-3] if n.endswith('_id') else n for n in changed])
 
-    existing_student_lessons = DailyLesson.objects.filter(generated_course=gen_course).order_by('day_number')
-    # Add only the days the student does not have yet: existing lessons carry their progress.
-    have = set(existing_student_lessons.values_list('day_number', flat=True))
-    for canonical in [c for c in canonical_lessons if c.day_number not in have]:
-        video_url_val = canonical.video_url
-        cloned_lesson = DailyLesson.objects.create(
+    existing = list(DailyLesson.objects.filter(generated_course=gen_course).select_related('task')
+                    .order_by('day_number'))
+    have = {lesson.day_number for lesson in existing}
+
+    # 1. Copy the days the student does not have yet.
+    new_pairs = []
+    for day, canonical in sorted(canonical_by_day.items()):
+        if day in have:
+            continue
+        new_pairs.append((canonical, DailyLesson(
             generated_course=gen_course,
             course_level=course_level,
-            module=canonical.module,
-            academic_lesson=canonical.academic_lesson,
-            day_number=canonical.day_number,
+            module_id=canonical.module_id,
+            academic_lesson_id=canonical.academic_lesson_id,
+            day_number=day,
             title=canonical.title,
             content=canonical.content,
-            video_url=video_url_val,
+            video_url=canonical.video_url,
             ppt_file=canonical.ppt_file,
             is_unlocked=True,  # every day of the plan is open (owner request)
             is_completed=False,
-            presentation_data=canonical.presentation_data
-        )
-
-        # Clone PresentationSlide records for student lesson
-        for can_slide in PresentationSlide.objects.filter(daily_lesson=canonical):
-            PresentationSlide.objects.create(
-                daily_lesson=cloned_lesson,
+            presentation_data=canonical.presentation_data,
+        )))
+    if new_pairs:
+        DailyLesson.objects.bulk_create([lesson for _, lesson in new_pairs])
+        slides = []
+        source_slides = PresentationSlide.objects.filter(
+            daily_lesson_id__in=[c.id for c, _ in new_pairs]).order_by('daily_lesson_id', 'slide_number')
+        copy_for = {c.id: lesson for c, lesson in new_pairs}
+        for slide in source_slides:
+            slides.append(PresentationSlide(
+                daily_lesson=copy_for[slide.daily_lesson_id],
                 course_level=course_level,
-                slide_number=can_slide.slide_number,
-                title=can_slide.title,
-                bullet_points=can_slide.bullet_points,
-                speaker_notes=can_slide.speaker_notes,
-                code_snippet=can_slide.code_snippet,
-                diagram_or_visual=can_slide.diagram_or_visual,
-                slide_category=can_slide.slide_category,
-                slide_text=can_slide.slide_text,
-                explanation=can_slide.explanation,
-                audio_file=can_slide.audio_file,
-            )
+                slide_number=slide.slide_number,
+                title=slide.title,
+                bullet_points=slide.bullet_points,
+                speaker_notes=slide.speaker_notes,
+                code_snippet=slide.code_snippet,
+                diagram_or_visual=slide.diagram_or_visual,
+                slide_category=slide.slide_category,
+                slide_text=slide.slide_text,
+                explanation=slide.explanation,
+                audio_file=slide.audio_file,
+            ))
+        PresentationSlide.objects.bulk_create(slides)
+        LessonTask.objects.bulk_create([
+            LessonTask(lesson=lesson, assignment_question=c.task.assignment_question,
+                       assignment_data=getattr(c.task, 'assignment_data', {}), quiz_data=c.task.quiz_data)
+            for c, lesson in new_pairs if _task_of(c)
+        ])
 
-        # Clone LessonTask (Assignment & Quiz)
-        can_task = getattr(canonical, 'task', None)
-        if can_task:
-            LessonTask.objects.create(
-                lesson=cloned_lesson,
-                assignment_question=can_task.assignment_question,
-                assignment_data=getattr(can_task, 'assignment_data', {}),
-                quiz_data=can_task.quiz_data
-            )
-    # Keep existing student lessons the same as the admin's lessons (title, text, slides, and the
-    # assignment/quiz while the student has not submitted them yet). Progress is never touched.
-    for s_lesson in existing_student_lessons:
-        canonical = canonical_lessons.filter(day_number=s_lesson.day_number).first()
-        if canonical:
-            align_student_lesson(s_lesson, canonical)
-            has_task = False
-            try:
-                if hasattr(s_lesson, 'task') and s_lesson.task:
-                    has_task = True
-            except Exception:
-                has_task = False
+    # 2. Keep the existing days the same as the admin's.
+    submitted = set(AssignmentSubmission.objects.filter(lesson__in=existing).values_list('lesson_id', flat=True))
+    submitted |= set(QuizSubmission.objects.filter(lesson__in=existing).values_list('lesson_id', flat=True))
+    lesson_updates, fields = [], set()
+    tasks_to_update, tasks_to_create = [], []
+    for s_lesson in existing:
+        canonical = canonical_by_day.get(s_lesson.day_number)
+        if canonical is None:
+            continue
+        lesson_changed = False
+        for name in _ALIGNED_FIELDS:
+            value = getattr(canonical, name)
+            if name in ('module_id', 'academic_lesson_id', 'presentation_data', 'ppt_file') and not value:
+                continue  # never blank out what the student already has
+            if getattr(s_lesson, name) != value:
+                setattr(s_lesson, name, value)
+                fields.add(name[:-3] if name.endswith('_id') else name)
+                lesson_changed = True
+        if lesson_changed:
+            lesson_updates.append(s_lesson)
 
-            if not has_task and hasattr(canonical, 'task') and canonical.task:
-                LessonTask.objects.create(
-                    lesson=s_lesson,
-                    assignment_question=canonical.task.assignment_question,
-                    assignment_data=getattr(canonical.task, 'assignment_data', {}),
-                    quiz_data=canonical.task.quiz_data
-                )
+        source = _task_of(canonical)
+        if source is None:
+            continue
+        mine = _task_of(s_lesson)
+        if mine is None:
+            tasks_to_create.append(LessonTask(
+                lesson=s_lesson, assignment_question=source.assignment_question,
+                assignment_data=getattr(source, 'assignment_data', {}), quiz_data=source.quiz_data))
+        elif s_lesson.id not in submitted and (
+                (mine.assignment_question, mine.assignment_data, mine.quiz_data)
+                != (source.assignment_question, source.assignment_data, source.quiz_data)):
+            # Once submitted, the student's result must stay matched to the questions answered.
+            mine.assignment_question = source.assignment_question
+            mine.assignment_data = source.assignment_data
+            mine.quiz_data = source.quiz_data
+            tasks_to_update.append(mine)
+    if lesson_updates:
+        DailyLesson.objects.bulk_update(lesson_updates, sorted(fields))
+    if tasks_to_update:
+        LessonTask.objects.bulk_update(tasks_to_update, ['assignment_question', 'assignment_data', 'quiz_data'])
+    if tasks_to_create:
+        LessonTask.objects.bulk_create(tasks_to_create)
 
-            save_fields = []
-            if canonical.ppt_file and s_lesson.ppt_file != canonical.ppt_file:
-                s_lesson.ppt_file = canonical.ppt_file
-                save_fields.append('ppt_file')
-
-            if canonical.presentation_data and (not s_lesson.presentation_data or "slides_list" not in s_lesson.presentation_data or s_lesson.presentation_data != canonical.presentation_data):
-                s_lesson.presentation_data = canonical.presentation_data
-                save_fields.append('presentation_data')
-
-            if save_fields:
-                s_lesson.save(update_fields=save_fields)
-
-    # Drop days beyond the plan only when the student has done nothing on them.
-    if canonical_count:
-        DailyLesson.objects.filter(
-            generated_course=gen_course, day_number__gt=canonical_count, watch_time_seconds=0, is_completed=False,
-        ).exclude(id__in=AssignmentSubmission.objects.values('lesson_id')
-        ).exclude(id__in=QuizSubmission.objects.values('lesson_id')).delete()
+    # 3. Drop days beyond the plan only when the student has done nothing on them.
+    extra = [l.id for l in existing if canonical_count and l.day_number > canonical_count
+             and l.watch_time_seconds == 0 and not l.is_completed and l.id not in submitted]
+    if extra:
+        DailyLesson.objects.filter(id__in=extra).delete()
     return canonical_count
 
 
-def align_student_lesson(s_lesson, canonical):
-    """Makes a student's copy of a day match the admin's lesson, keeping all progress."""
-    fields = []
-    for name in ('title', 'content'):
-        if getattr(s_lesson, name) != getattr(canonical, name):
-            setattr(s_lesson, name, getattr(canonical, name))
-            fields.append(name)
-    for name in ('module_id', 'academic_lesson_id'):
-        if getattr(canonical, name) and getattr(s_lesson, name) != getattr(canonical, name):
-            setattr(s_lesson, name, getattr(canonical, name))
-            fields.append(name[:-3])
-    if fields:
-        s_lesson.save(update_fields=fields)
+_ALIGNED_FIELDS = ('title', 'content', 'module_id', 'academic_lesson_id', 'ppt_file', 'presentation_data')
 
-    source = getattr(canonical, 'task', None) if hasattr(canonical, 'task') else None
-    if source is None:
-        return
-    submitted = (AssignmentSubmission.objects.filter(lesson=s_lesson).exists()
-                 or QuizSubmission.objects.filter(lesson=s_lesson).exists())
-    if submitted:
-        return  # the student's results must stay matched to the questions they answered
-    LessonTask.objects.update_or_create(lesson=s_lesson, defaults={
-        'assignment_question': source.assignment_question,
-        'assignment_data': getattr(source, 'assignment_data', {}),
-        'quiz_data': source.quiz_data,
-    })
+
+def _task_of(lesson):
+    try:
+        return lesson.task
+    except LessonTask.DoesNotExist:
+        return None
 
 
 def fetch_and_enroll_student_in_level(user, course_level, pace='Standard', objective='Skill Improvement'):
