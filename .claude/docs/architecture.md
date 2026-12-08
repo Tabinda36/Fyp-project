@@ -1,7 +1,7 @@
 # ALVIX architecture
 
 ALVIX is a final-year project: an AI-powered adaptive learning platform.
-- Students take an assessment and get an AI-recommended course at a university-benchmarked tier (Harvard / MIT / Stanford style). They then follow a daily plan.
+- Students take an assessment and get an AI-recommended course at a university-benchmarked tier (ETH Zurich / Imperial College London / MIT style). They then follow a daily plan.
 - Each day has a narrated slide lecture by the AI teacher avatar "Inara", an assignment with integrity checks, and a quiz. Scores feed into a verifiable certificate.
 - Admins manage courses, tiers, curriculum, users, reports and notifications.
 

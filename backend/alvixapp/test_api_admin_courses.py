@@ -307,8 +307,8 @@ class LegacyTemplateViewTests(AdminCoursesApiBase):
             return view(request, *args).content.decode()
 
         html = render(views.courses_info)
-        self.assertIn('Harvard CS50 Benchmark', html)
-        self.assertNotIn('Stanford &amp; CMU Benchmark', html)
+        self.assertIn('ETH Zurich Benchmark', html)
+        self.assertNotIn('MIT Benchmark', html)
         self.assertIn('Beginner Level', html)
         self.assertIn(self.level.level_code, html)
         self.assertIn('12 Days', html)
@@ -349,3 +349,46 @@ class CourseCoverImageTests(TestCase):
         self.assertEqual(
             course_cover_url(SimpleNamespace(title='Python', image=uploaded)), '/media/course_images/x.jpg'
         )
+
+
+class BenchmarkRenameMigrationTests(TestCase):
+    """0017 moves existing tiers to ETH Zurich / Imperial College London / MIT."""
+
+    def test_existing_rows_are_renamed_per_tier(self):
+        from importlib import import_module
+
+        from django.apps import apps as real_apps
+
+        from .models import CourseLevel, DailyLesson
+
+        migration = import_module('alvixapp.migrations.0017_rename_tier_benchmark_universities')
+        course = AdminCourse.objects.create(title='Legacy Course', description='d')
+        old = {
+            'Beginner': ('Harvard University / CS50 philosophy', 'Harvard University', 'Lecture 10: Harvard CS50 Capstone: Lab'),
+            'Intermediate': ('MIT / Data structures & logic', 'MIT', 'Lecture 10: MIT Capstone: Indexer'),
+            'Advanced': ('Stanford & CMU / Systems & AI integration', 'Stanford & CMU', 'Lecture 10: Stanford & CMU Capstone: Engine'),
+        }
+        for tier, (bench, short, lesson_title) in old.items():
+            lvl = CourseLevel.objects.create(
+                parent_course=course, level=tier, title=f'Legacy {tier}', benchmark=bench,
+                benchmark_description=f'{bench}: old text',
+                description=f'Legacy Course curriculum benchmarked against {bench}.',
+                duration=f'12 Days (Mixed) • {short}',
+            )
+            DailyLesson.objects.create(course_level=lvl, day_number=10, title=lesson_title, content='x')
+
+        migration.forwards(real_apps, None)
+
+        b, i, a = (CourseLevel.objects.get(parent_course=course, level=t)
+                   for t in ('Beginner', 'Intermediate', 'Advanced'))
+        self.assertEqual(b.benchmark, 'ETH Zurich / Foundations of computing')
+        self.assertEqual(i.benchmark, 'Imperial College London / Data structures & logic')
+        self.assertEqual(a.benchmark, 'MIT / Systems & AI integration')
+        self.assertEqual(b.duration, '12 Days (Mixed) • ETH Zurich')
+        self.assertEqual(i.duration, '12 Days (Mixed) • Imperial College London')
+        self.assertEqual(a.duration, '12 Days (Mixed) • MIT')
+        self.assertIn('Imperial College London', i.description)
+        self.assertTrue(a.benchmark_description.startswith('MIT / Systems'))
+        self.assertEqual(DailyLesson.objects.get(course_level=a).title, 'Lecture 10: MIT Capstone: Engine')
+        self.assertEqual(DailyLesson.objects.get(course_level=i).title, 'Lecture 10: Imperial College Capstone: Indexer')
+        self.assertEqual(DailyLesson.objects.get(course_level=b).title, 'Lecture 10: ETH Zurich Capstone: Lab')

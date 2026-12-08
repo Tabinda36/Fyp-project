@@ -167,21 +167,21 @@ export default function SuggestedCoursesPage() {
                 <input type="radio" className="level-pill-radio" name="level" id="b_beg" value="Beginner" defaultChecked={level === 'Beginner'} />
                 <label className="level-pill-label" htmlFor="b_beg">
                   Tier 1: Beginner
-                  <small>CS50 Philosophy</small>
+                  <small>ETH Zurich Foundations</small>
                 </label>
               </div>
               <div>
                 <input type="radio" className="level-pill-radio" name="level" id="b_int" value="Intermediate" defaultChecked={level === 'Intermediate'} />
                 <label className="level-pill-label" htmlFor="b_int">
                   Tier 2: Intermediate
-                  <small>MIT Logic &amp; Algorithms</small>
+                  <small>Imperial Logic &amp; Algorithms</small>
                 </label>
               </div>
               <div>
                 <input type="radio" className="level-pill-radio" name="level" id="b_adv" value="Advanced" defaultChecked={level === 'Advanced'} />
                 <label className="level-pill-label" htmlFor="b_adv">
                   Tier 3: Advanced
-                  <small>Stanford &amp; CMU Systems</small>
+                  <small>MIT Systems</small>
                 </label>
               </div>
             </div>
@@ -243,9 +243,9 @@ export default function SuggestedCoursesPage() {
                   <div className="col-md-5">
                     <label className="form-label small fw-bold text-dark-green">Select Level</label>
                     <select name="other_level" className="form-select py-2" defaultValue="Beginner">
-                      <option value="Beginner">Tier 1: Beginner (Harvard)</option>
-                      <option value="Intermediate">Tier 2: Intermediate (MIT)</option>
-                      <option value="Advanced">Tier 3: Advanced (Stanford/CMU)</option>
+                      <option value="Beginner">Tier 1: Beginner (ETH Zurich)</option>
+                      <option value="Intermediate">Tier 2: Intermediate (Imperial)</option>
+                      <option value="Advanced">Tier 3: Advanced (MIT)</option>
                     </select>
                   </div>
                 </div>

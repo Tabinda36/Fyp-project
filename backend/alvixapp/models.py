@@ -348,21 +348,21 @@ class CourseLevel(models.Model):
     ]
 
     BENCHMARK_CHOICES = {
-        'Beginner': 'Harvard University / CS50 philosophy',
-        'Intermediate': 'MIT / Data structures & logic',
-        'Advanced': 'Stanford & CMU / Systems & AI integration',
+        'Beginner': 'ETH Zurich / Foundations of computing',
+        'Intermediate': 'Imperial College London / Data structures & logic',
+        'Advanced': 'MIT / Systems & AI integration',
     }
 
     BENCHMARK_DESCRIPTIONS = {
-        'Beginner': 'Harvard University / CS50 philosophy: Foundational computational thinking, algorithmic intuition, problem-solving, and clean code hygiene.',
-        'Intermediate': 'MIT / Data structures & logic: Rigorous abstract data types, asymptotic efficiency, memory models, modular architecture, and algorithms.',
-        'Advanced': 'Stanford & CMU / Systems & AI integration: Distributed architecture, concurrent execution pipelines, low-level profiling, enterprise scalability, and AI workflows.',
+        'Beginner': 'ETH Zurich / Foundations of computing: Foundational computational thinking, algorithmic intuition, problem-solving, and clean code hygiene.',
+        'Intermediate': 'Imperial College London / Data structures & logic: Rigorous abstract data types, asymptotic efficiency, memory models, modular architecture, and algorithms.',
+        'Advanced': 'MIT / Systems & AI integration: Distributed architecture, concurrent execution pipelines, low-level profiling, enterprise scalability, and AI workflows.',
     }
 
     parent_course = models.ForeignKey(AdminCourse, on_delete=models.CASCADE, related_name='course_levels')
     level = models.CharField(max_length=50, choices=LEVEL_CHOICES)
     title = models.CharField(max_length=255)
-    benchmark = models.CharField(max_length=255, default='Harvard / MIT / Stanford Standard')
+    benchmark = models.CharField(max_length=255, default='ETH Zurich / Imperial / MIT Standard')
     benchmark_description = models.TextField(blank=True, default='')
     slug = models.SlugField(max_length=255, unique=True, blank=True, null=True)
     level_code = models.CharField(max_length=50, unique=True, blank=True, null=True, verbose_name="Level Code")
@@ -382,7 +382,7 @@ class CourseLevel(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.benchmark:
-            self.benchmark = self.BENCHMARK_CHOICES.get(self.level, 'Harvard / MIT / Stanford Standard')
+            self.benchmark = self.BENCHMARK_CHOICES.get(self.level, 'ETH Zurich / Imperial / MIT Standard')
         if not self.benchmark_description:
             self.benchmark_description = self.BENCHMARK_DESCRIPTIONS.get(self.level, '')
         if not self.title:

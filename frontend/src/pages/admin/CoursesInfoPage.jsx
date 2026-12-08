@@ -39,7 +39,7 @@ export default function CoursesInfoPage() {
           <div>
             <h2 className="page-title mb-1">🏛️ University-Benchmarked Course Management</h2>
             <p className="text-muted mb-0" ref={important({ 'color': '#047857' })} style={{ fontWeight: 500 }}>
-              Harvard CS50 (Beginner), MIT (Intermediate), and Stanford &amp; CMU (Advanced) multi-tier curriculum system.
+              ETH Zurich (Beginner), Imperial College London (Intermediate), and MIT (Advanced) multi-tier curriculum system.
             </p>
           </div>
 
@@ -67,13 +67,13 @@ export default function CoursesInfoPage() {
                 <i className="bi bi-grid-fill"></i> All Tiers ({totalCards})
               </Link>
               <Link to={`?tier=Beginner&search=${encodeURIComponent(searchQuery || "")}`} className={`tier-filter-btn ${tierFilter === 'Beginner' ? 'active' : ''}`}>
-                <i className="bi bi-mortarboard-fill text-danger"></i> Harvard CS50 (Beginner)
+                <i className="bi bi-mortarboard-fill text-danger"></i> ETH Zurich (Beginner)
               </Link>
               <Link to={`?tier=Intermediate&search=${encodeURIComponent(searchQuery || "")}`} className={`tier-filter-btn ${tierFilter === 'Intermediate' ? 'active' : ''}`}>
-                <i className="bi bi-code-slash text-info"></i> MIT (Intermediate)
+                <i className="bi bi-code-slash text-info"></i> Imperial College (Intermediate)
               </Link>
               <Link to={`?tier=Advanced&search=${encodeURIComponent(searchQuery || "")}`} className={`tier-filter-btn ${tierFilter === 'Advanced' ? 'active' : ''}`}>
-                <i className="bi bi-cpu-fill text-warning"></i> Stanford &amp; CMU (Advanced)
+                <i className="bi bi-cpu-fill text-warning"></i> MIT (Advanced)
               </Link>
             </div>
 
@@ -147,7 +147,7 @@ export default function CoursesInfoPage() {
                         <div className="benchmark-badge-harvard d-flex align-items-center gap-2">
                           <i className="bi bi-bank fs-6"></i>
                           <div>
-                            <div className="fw-bold">Harvard CS50 Benchmark</div>
+                            <div className="fw-bold">ETH Zurich Benchmark</div>
                             <div className="small text-white-50" style={{ fontSize: '0.72rem' }}>Algorithmic intuition &amp; clean code hygiene</div>
                           </div>
                         </div>
@@ -155,7 +155,7 @@ export default function CoursesInfoPage() {
                         <div className="benchmark-badge-mit d-flex align-items-center gap-2">
                           <i className="bi bi-cpu fs-6"></i>
                           <div>
-                            <div className="fw-bold">MIT Logic Benchmark</div>
+                            <div className="fw-bold">Imperial College Benchmark</div>
                             <div className="small" style={{ fontSize: '0.72rem', color: '#bae6fd' }}>Data structures &amp; asymptotic complexity</div>
                           </div>
                         </div>
@@ -163,7 +163,7 @@ export default function CoursesInfoPage() {
                         <div className="benchmark-badge-stanford d-flex align-items-center gap-2">
                           <i className="bi bi-diagram-3-fill fs-6"></i>
                           <div>
-                            <div className="fw-bold">Stanford &amp; CMU Benchmark</div>
+                            <div className="fw-bold">MIT Benchmark</div>
                             <div className="small text-white-50" style={{ fontSize: '0.72rem' }}>Distributed systems &amp; production AI workflows</div>
                           </div>
                         </div>

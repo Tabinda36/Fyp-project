@@ -1137,7 +1137,7 @@ def get_curated_level_content_and_plan(course_title, level_name='Beginner', cour
     return content_topics, lesson_plan
 
 
-def generate_level_content_and_plan_with_ai(admin_course, level_name='Beginner', benchmark_name='Harvard University / CS50 philosophy', course_type='Mixed', user=None, use_ai=True):
+def generate_level_content_and_plan_with_ai(admin_course, level_name='Beginner', benchmark_name='ETH Zurich / Foundations of computing', course_type='Mixed', user=None, use_ai=True):
     """
     Generates level content and lesson plan using Gemini AI with JSON-only schema.
     Validates:

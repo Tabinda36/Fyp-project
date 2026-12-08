@@ -129,7 +129,7 @@ function MyCourseContent({ data }) {
           <Empty
             icon="bi-mortarboard"
             title="No course enrolled yet"
-            text="Pick from our curated Harvard, MIT and Stanford benchmarked courses to begin your personalized learning path."
+            text="Pick from our curated ETH Zurich, Imperial and MIT benchmarked courses to begin your personalized learning path."
           >
             <div className="smc-row smc-row--center">
               <Link to="/suggested_courses/" className="smc-btn smc-btn--primary"><i className="bi bi-stars"></i> Choose your course</Link>
@@ -160,7 +160,7 @@ function MyCourseContent({ data }) {
         <div className="smc-hero__text">
           <div className="smc-chips">
             {ac.course_code ? <span className="smc-chip smc-chip--gold"><i className="bi bi-tag-fill"></i> {ac.course_code}</span> : null}
-            <span className="smc-chip"><i className="bi bi-mortarboard-fill"></i> {dflt(activeCourse.course_level?.benchmark, 'Harvard / MIT / Stanford Standard')}</span>
+            <span className="smc-chip"><i className="bi bi-mortarboard-fill"></i> {dflt(activeCourse.course_level?.benchmark, 'ETH Zurich / Imperial / MIT Standard')}</span>
             <span className="smc-chip"><i className="bi bi-clock-history"></i> {dflt(activeCourse.pace, 'Standard Pace')}</span>
           </div>
           <h2 className="smc-hero__title">{ac.title}</h2>
@@ -430,7 +430,7 @@ function MyCourseContent({ data }) {
                 <span className="smc-card__thumb">{ac.image ? <img src={ac.image} alt="" /> : <i className="bi bi-mortarboard-fill"></i>}</span>
                 <div>
                   <h4 className="smc-card__title">{ac.title}</h4>
-                  <span className="smc-tag smc-tag--dark">{dflt(activeCourse.course_level?.benchmark, 'Harvard Standard')}</span>
+                  <span className="smc-tag smc-tag--dark">{dflt(activeCourse.course_level?.benchmark, 'ETH Zurich Standard')}</span>
                 </div>
               </div>
               <p className="smc-muted">{dflt(activeCourse.objective, ac.description)}</p>

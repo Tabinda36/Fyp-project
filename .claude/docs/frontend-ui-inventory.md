@@ -21,7 +21,7 @@ No Tailwind, Chart.js, jQuery or Font Awesome. Analytics uses Bootstrap progress
   - Buttons: `linear-gradient(135deg,#064e3b,#047857)` with a gold border.
   - Cards: white with a 1.5–2px gold border and 14–24px radius.
   - Focus ring: `0 0 0 3px rgba(212,175,55,.2)`.
-- Tier badges: Harvard `#A51C30`, MIT `#0f172a` with `#38bdf8` text, Stanford `#8C1515`.
+- Tier badges (CSS classes keep the old names): Beginner/ETH Zurich `.benchmark-badge-harvard` `#A51C30`, Intermediate/Imperial `.benchmark-badge-mit` `#0f172a` with `#38bdf8` text, Advanced/MIT `.benchmark-badge-stanford` `#8C1515`.
 - Dark mode exists only on the student base: `body.dark-mode` when `user.settings.theme == 'Dark'` (bg `#042f2e`, cards `#064e3b`, headings `#fbbf24`).
 - Dark-background pages: suggested_courses (`#09130e`), verify_otp (`#0f172a`), certificate (`#0F172A`), certificate_verify (green gradient).
 

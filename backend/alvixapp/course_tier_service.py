@@ -1,9 +1,9 @@
 """
 alvixapp/course_tier_service.py
 Central service managing the 3-Tier University Benchmark Course Model:
-1. Beginner Level (Benchmark: Harvard University / CS50 philosophy)
-2. Intermediate Level (Benchmark: MIT / Data structures & logic)
-3. Advanced Level (Benchmark: Stanford & CMU / Systems & AI integration)
+1. Beginner Level (Benchmark: ETH Zurich / Foundations of computing)
+2. Intermediate Level (Benchmark: Imperial College London / Data structures & logic)
+3. Advanced Level (Benchmark: MIT / Systems & AI integration)
 
 Handles instant pre-generation on admin course creation and zero-delay fetch-based student enrollment.
 """
@@ -25,8 +25,8 @@ logger = logging.getLogger(__name__)
 TIER_CONFIGS = [
     {
         'level': 'Beginner',
-        'benchmark': 'Harvard University / CS50 philosophy',
-        'benchmark_description': 'Harvard University / CS50 philosophy: Algorithmic thinking, foundational clarity, computational abstractions, problem-solving, and clean code hygiene.',
+        'benchmark': 'ETH Zurich / Foundations of computing',
+        'benchmark_description': 'ETH Zurich / Foundations of computing: Algorithmic thinking, foundational clarity, computational abstractions, problem-solving, and clean code hygiene.',
         'curriculum_theme': 'Foundations, Algorithmic Intuition & Clean Architecture',
         'pedagogy': [
             ("Lecture 1: Computational Thinking & Mechanical Execution Models", "Mastering core mental models, environment architecture, execution lifecycle, compiler/runtime interplay, and problem deconstruction."),
@@ -38,13 +38,13 @@ TIER_CONFIGS = [
             ("Lecture 7: Defensive Programming & Transactional Error Boundaries", "Fail-fast paradigms, exception hierarchies, input validation schemas, and transactional rollback mechanisms."),
             ("Lecture 8: Object-Oriented Modeling & Domain Invariants", "Encapsulation boundaries, composition over inheritance, polymorphism, and defending domain invariants."),
             ("Lecture 9: Persistent Storage, Streams & Relational Schema Integration", "File I/O buffering, structured serialization, ACID principles, database queries, and data mapping."),
-            ("Lecture 10: Harvard CS50 Capstone: Production Verification Lab", "Architecting an end-to-end robust production system, automated test suites, and portfolio accreditation.")
+            ("Lecture 10: ETH Zurich Capstone: Production Verification Lab", "Architecting an end-to-end robust production system, automated test suites, and portfolio accreditation.")
         ]
     },
     {
         'level': 'Intermediate',
-        'benchmark': 'MIT / Data structures & logic',
-        'benchmark_description': 'MIT / Data structures & logic: Abstract data types, asymptotic efficiency, memory models, modular architecture, and algorithms.',
+        'benchmark': 'Imperial College London / Data structures & logic',
+        'benchmark_description': 'Imperial College London / Data structures & logic: Abstract data types, asymptotic efficiency, memory models, modular architecture, and algorithms.',
         'curriculum_theme': 'Data Structures, Computational Logic & Asymptotic Optimization',
         'pedagogy': [
             ("Lecture 1: Asymptotic Rigor & Recurrence Relations", "Formal Big-O, Omega, Theta notation, Master Theorem for divide-and-conquer recurrences, and space complexity."),
@@ -56,13 +56,13 @@ TIER_CONFIGS = [
             ("Lecture 7: Graph Traversal & Topological Ordering", "Adjacency structures, Breadth-First Search, Depth-First Search, cycle detection, and DAG topological sorting."),
             ("Lecture 8: Shortest Path Optimization: Dijkstra & Bellman-Ford", "Greedy relaxation invariants, min-heap priority queues, negative weight cycles, and DAG shortest path bounds."),
             ("Lecture 9: Dynamic Programming: Memoization & Tabulation", "Optimal substructure, overlapping subproblems, state transitions, topological evaluation, and knapsack bounds."),
-            ("Lecture 10: MIT Capstone: High-Throughput Memory Indexer", "Architecting a high-throughput, low-latency in-memory search and indexing engine with asymptotic profiling.")
+            ("Lecture 10: Imperial College Capstone: High-Throughput Memory Indexer", "Architecting a high-throughput, low-latency in-memory search and indexing engine with asymptotic profiling.")
         ]
     },
     {
         'level': 'Advanced',
-        'benchmark': 'Stanford & CMU / Systems & AI integration',
-        'benchmark_description': 'Stanford & CMU / Systems & AI integration: Distributed systems, concurrent execution pipelines, low-level profiling, enterprise scalability, and AI workflows.',
+        'benchmark': 'MIT / Systems & AI integration',
+        'benchmark_description': 'MIT / Systems & AI integration: Distributed systems, concurrent execution pipelines, low-level profiling, enterprise scalability, and AI workflows.',
         'curriculum_theme': 'Systems Architecture, Concurrency, Performance & AI Workflows',
         'pedagogy': [
             ("Lecture 1: Hardware-Conscious Architecture & Cache Line Locality", "CPU cache hierarchies (L1/L2/L3), memory bus alignment, false sharing, branch prediction, and SIMD vectorization."),
@@ -74,7 +74,7 @@ TIER_CONFIGS = [
             ("Lecture 7: Vector Compute, Dense Embeddings & AI Inference Pipelines", "Vector embedding spaces, nearest-neighbor indexing (HNSW), cosine similarity, and real-time model serving."),
             ("Lecture 8: High-Throughput Stream Processing & Message Brokers", "Event-driven architecture, distributed log partitions, consumer groups, idempotency, and exact-once semantics."),
             ("Lecture 9: Production Diagnostics: Flamegraphs, Profiling & Memory Leaks", "Kernel tracing, CPU flamegraphs, garbage collection telemetry, memory leak diagnostics, and latency percentiles."),
-            ("Lecture 10: Stanford & CMU Capstone: Fault-Tolerant Distributed AI Engine", "Architecting a production-scale distributed data processing engine with real-time vector inference and auto-failover.")
+            ("Lecture 10: MIT Capstone: Fault-Tolerant Distributed AI Engine", "Architecting a production-scale distributed data processing engine with real-time vector inference and auto-failover.")
         ]
     }
 ]
@@ -83,7 +83,7 @@ TIER_CONFIGS = [
 def create_course_tiers_and_curriculum(admin_course, force=False, use_ai=False):
     """
     Ensures that for a given AdminCourse, all 3 distinct Tier records
-    (Beginner: Harvard, Intermediate: MIT, Advanced: Stanford & CMU)
+    (Beginner: ETH Zurich, Intermediate: Imperial College London, Advanced: MIT)
     exist in the database, each with pre-generated 7-day canonical DailyLessons,
     tasks, quizzes, and slide presentation data.
     """

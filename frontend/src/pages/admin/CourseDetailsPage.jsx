@@ -310,7 +310,7 @@ export default function CourseDetailsPage() {
                   <i className="bi bi-mortarboard-fill me-2" style={{ color: '#064e3b' }}></i>University Curriculum, Modules &amp; Syllabus Breakdown
                 </h4>
                 <p className="text-muted small mb-0 mt-1">
-                  Harvard CS50, MIT, and Stanford/CMU tiers. Content details are collapsed by default—click any topic headline to expand full reading, code blueprints, and assessments.
+                  ETH Zurich, Imperial College London, and MIT tiers. Content details are collapsed by default—click any topic headline to expand full reading, code blueprints, and assessments.
                 </p>
               </div>
               <div className="d-flex align-items-center gap-2 flex-wrap">
@@ -334,11 +334,11 @@ export default function CourseDetailsPage() {
                     <li className="nav-item" role="presentation" key={tier.id}>
                       <button className={`nav-link ${i === 0 ? 'active' : ''} rounded-pill px-4 py-2 fw-bold`} id={`tier-tab-${tier.id}`} data-bs-toggle="pill" data-bs-target={`#tier-pane-${tier.id}`} type="button" role="tab" style={{ fontSize: '0.9rem' }}>
                         {tier.level === 'Beginner' ? (
-                          <><i className="bi bi-bank me-1 text-danger"></i> Harvard CS50 (Beginner)</>
+                          <><i className="bi bi-bank me-1 text-danger"></i> ETH Zurich (Beginner)</>
                         ) : tier.level === 'Intermediate' ? (
-                          <><i className="bi bi-cpu me-1 text-info"></i> MIT Logic (Intermediate)</>
+                          <><i className="bi bi-cpu me-1 text-info"></i> Imperial College (Intermediate)</>
                         ) : (
-                          <><i className="bi bi-diagram-3-fill me-1 text-warning"></i> Stanford &amp; CMU (Advanced)</>
+                          <><i className="bi bi-diagram-3-fill me-1 text-warning"></i> MIT (Advanced)</>
                         )}
                       </button>
                     </li>

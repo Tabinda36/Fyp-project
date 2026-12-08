@@ -528,15 +528,15 @@ export default function LevelCourseViewPage() {
                 <div className="d-flex align-items-center gap-2 flex-wrap mb-2">
                   {courseLevel.level === 'Beginner' ? (
                     <span className="benchmark-badge-lg badge-harvard">
-                      🏛️ Harvard CS50 Philosophy (Beginner)
+                      🏛️ ETH Zurich Foundations (Beginner)
                     </span>
                   ) : courseLevel.level === 'Intermediate' ? (
                     <span className="benchmark-badge-lg badge-mit">
-                      🏛️ MIT Data Structures &amp; Logic (Intermediate)
+                      🏛️ Imperial Data Structures &amp; Logic (Intermediate)
                     </span>
                   ) : (
                     <span className="benchmark-badge-lg badge-stanford">
-                      🏛️ Stanford &amp; CMU Systems &amp; AI (Advanced)
+                      🏛️ MIT Systems &amp; AI (Advanced)
                     </span>
                   )}
                   <span className="badge" style={{ background: '#064e3b', color: '#d4af37', border: '1.5px solid #d4af37', padding: '6px 14px', borderRadius: '20px', fontWeight: 700, fontSize: '0.8rem' }}>

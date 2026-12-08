@@ -3,11 +3,11 @@ alvixapp/deep_curriculum_service.py
 Enterprise AI Curriculum Generator & Deep Content Engine
 
 Generates exhaustive, unrestricted academic content mapped to:
-1. Beginner Level: Harvard University / CS50 Philosophy
+1. Beginner Level: ETH Zurich / Foundations of Computing
    (Foundational mechanics, zero-to-one building blocks, extensive explanatory guides, memory mental models)
-2. Intermediate Level: MIT Curriculum
+2. Intermediate Level: Imperial College London Curriculum
    (Deep data structures, core algorithms, asymptotic mathematical bounds, invariants, performance optimization)
-3. Advanced Level: Stanford & CMU Curriculum
+3. Advanced Level: MIT Curriculum
    (Enterprise system architecture, distributed consensus, high-throughput async pipelines, production AI/LLM integration)
 
 Generates:
@@ -41,8 +41,8 @@ logger = logging.getLogger(__name__)
 
 BENCHMARK_PROMPT_GUIDES = {
     'Beginner': {
-        'university': 'Harvard University',
-        'benchmark_title': 'Harvard University / CS50 Philosophy',
+        'university': 'ETH Zurich',
+        'benchmark_title': 'ETH Zurich / Foundations of Computing',
         'philosophy': (
             "Focus on foundational computational mechanics, conceptual clarity, zero-to-one building blocks, "
             "extensive explanatory prose, and step-by-step mental models. Do NOT rush or summarize. "
@@ -61,8 +61,8 @@ BENCHMARK_PROMPT_GUIDES = {
         'slide_target_count': 20
     },
     'Intermediate': {
-        'university': 'Massachusetts Institute of Technology (MIT)',
-        'benchmark_title': 'MIT / Data structures & logic',
+        'university': 'Imperial College London',
+        'benchmark_title': 'Imperial College London / Data structures & logic',
         'philosophy': (
             "Focus on deep data structures, core algorithms, asymptotic mathematical rigor (Big-O, Omega, Theta), "
             "loop invariants, recurrence relations (Master Theorem), memory cache locality, and optimization trade-offs. "
@@ -81,8 +81,8 @@ BENCHMARK_PROMPT_GUIDES = {
         'slide_target_count': 24
     },
     'Advanced': {
-        'university': 'Stanford University & Carnegie Mellon University (CMU)',
-        'benchmark_title': 'Stanford & CMU / Systems & AI integration',
+        'university': 'Massachusetts Institute of Technology (MIT)',
+        'benchmark_title': 'MIT / Systems & AI integration',
         'philosophy': (
             "Focus on enterprise-grade distributed systems architecture, concurrency, non-blocking I/O, CAP theorem, "
             "fault-tolerance, high-throughput network protocols, low-level system profiling, and production AI/LLM integration. "
@@ -96,7 +96,7 @@ BENCHMARK_PROMPT_GUIDES = {
             "High-Throughput Network Protocols & Socket Multiplexing",
             "Real-Time AI Inference Pipelines & Vector Embedding Workflows",
             "Production Diagnostics: Flamegraphs, Memory Leak Profiling & Telemetry",
-            "Stanford & CMU Capstone: Distributed Resilient Processing Engine"
+            "MIT Capstone: Distributed Resilient Processing Engine"
         ],
         'slide_target_count': 28
     }

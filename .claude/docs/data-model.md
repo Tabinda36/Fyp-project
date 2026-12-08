@@ -13,7 +13,7 @@ Source: `alvixapp/models.py` (latest migration `0015_assignment_output_image_and
 | Model | Key fields | Notes |
 |---|---|---|
 | `AdminCourse` | `course_code` (`ALV-CRS-YYYY-NNNN`), `slug`, `title`, `description`, `image`, `course_type` (Theoretical 7d / Practical 10d / Mixed 12d), `is_active` | The catalog entry. |
-| `CourseLevel` (FK AdminCourse, unique per level) | `level` (Beginner/Intermediate/Advanced), `benchmark` (Harvard CS50 / MIT / Stanford-CMU), `slug`, `level_code`, `content_topics` JSON, `is_deep_generated`, totals | One per tier; created by `course_tier_service.create_course_tiers_and_curriculum`. |
+| `CourseLevel` (FK AdminCourse, unique per level) | `level` (Beginner/Intermediate/Advanced), `benchmark` (Beginner ETH Zurich / Intermediate Imperial College London / Advanced MIT — top 3 QS 2027 universities from 3 different countries), `slug`, `level_code`, `content_topics` JSON, `is_deep_generated`, totals | One per tier; created by `course_tier_service.create_course_tiers_and_curriculum`. |
 | `CourseModule` | FK to `Course` / `CourseLevel` / `AdminCourse` (all nullable), `title`, `learning_objectives` JSON, `order` | Academic module. |
 | `AcademicLesson` (FK module, level) | `reading_content`, `code_examples` JSON, `use_cases` JSON, `assignment_prompt`, `assignment_rubric`, `quiz_data` JSON | "Deep" curriculum from `deep_curriculum_service`. |
 | `PresentationSlide` | FK `AcademicLesson` or `DailyLesson`; `slide_number`, `bullet_points` JSON, `speaker_notes`, `code_snippet`, `explanation`, `audio_file` | Slide deck rows. |

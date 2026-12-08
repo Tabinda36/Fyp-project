@@ -108,7 +108,7 @@ export default function AddCoursePage() {
                           <span className="fw-bold" style={{ color: '#A51C30' }}>Beginner Level</span>
                           <span className="badge bg-danger-subtle text-danger small">Tier 1</span>
                         </div>
-                        <div className="small fw-semibold text-dark">Harvard University / CS50 Philosophy</div>
+                        <div className="small fw-semibold text-dark">ETH Zurich / Foundations of Computing</div>
                         <div className="text-muted" style={{ fontSize: '0.78rem' }}>Computational thinking, algorithmic intuition &amp; clean architecture.</div>
                       </div>
                     </div>
@@ -118,7 +118,7 @@ export default function AddCoursePage() {
                           <span className="fw-bold" style={{ color: '#0284c7' }}>Intermediate Level</span>
                           <span className="badge bg-info-subtle text-info small">Tier 2</span>
                         </div>
-                        <div className="small fw-semibold text-dark">MIT / Data Structures &amp; Logic</div>
+                        <div className="small fw-semibold text-dark">Imperial College London / Data Structures &amp; Logic</div>
                         <div className="text-muted" style={{ fontSize: '0.78rem' }}>Abstract data types, asymptotic efficiency &amp; algorithmic design.</div>
                       </div>
                     </div>
@@ -128,7 +128,7 @@ export default function AddCoursePage() {
                           <span className="fw-bold" style={{ color: '#8C1515' }}>Advanced Level</span>
                           <span className="badge bg-warning-subtle text-warning small">Tier 3</span>
                         </div>
-                        <div className="small fw-semibold text-dark">Stanford &amp; CMU / Systems &amp; AI</div>
+                        <div className="small fw-semibold text-dark">MIT / Systems &amp; AI</div>
                         <div className="text-muted" style={{ fontSize: '0.78rem' }}>Distributed systems, asynchronous concurrency &amp; production AI integration.</div>
                       </div>
                     </div>

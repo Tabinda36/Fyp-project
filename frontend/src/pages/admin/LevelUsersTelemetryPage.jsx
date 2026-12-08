@@ -62,15 +62,15 @@ export default function LevelUsersTelemetryPage() {
               <div className="d-flex align-items-center gap-2 flex-wrap mb-2">
                 {courseLevel.level === 'Beginner' ? (
                   <span className="benchmark-badge-lg badge-harvard">
-                    🏛️ Harvard CS50 Philosophy
+                    🏛️ ETH Zurich Foundations
                   </span>
                 ) : courseLevel.level === 'Intermediate' ? (
                   <span className="benchmark-badge-lg badge-mit">
-                    🏛️ MIT Data Structures &amp; Logic
+                    🏛️ Imperial Data Structures &amp; Logic
                   </span>
                 ) : (
                   <span className="benchmark-badge-lg badge-stanford">
-                    🏛️ Stanford &amp; CMU Systems &amp; AI
+                    🏛️ MIT Systems &amp; AI
                   </span>
                 )}
                 <span className="badge" style={{ background: '#064e3b', color: '#d4af37', border: '1.5px solid #d4af37', fontSize: '0.82rem', padding: '5px 12px', borderRadius: '20px' }}>

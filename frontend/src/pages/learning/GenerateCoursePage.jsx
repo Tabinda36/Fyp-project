@@ -181,21 +181,21 @@ export default function GenerateCoursePage() {
                   <input type="radio" className="btn-check" name="level" id="level_beginner" value="Beginner" defaultChecked />
                   <label className="btn btn-outline-custom w-100 p-2 text-start small" htmlFor="level_beginner">
                     <div className="fw-bold text-danger">Tier 1: Beginner</div>
-                    <div className="text-muted" style={{ fontSize: '0.75rem' }}>🏛️ Harvard CS50 Philosophy</div>
+                    <div className="text-muted" style={{ fontSize: '0.75rem' }}>🏛️ ETH Zurich Foundations</div>
                   </label>
                 </div>
                 <div className="col-md-4">
                   <input type="radio" className="btn-check" name="level" id="level_intermediate" value="Intermediate" />
                   <label className="btn btn-outline-custom w-100 p-2 text-start small" htmlFor="level_intermediate">
                     <div className="fw-bold text-info">Tier 2: Intermediate</div>
-                    <div className="text-muted" style={{ fontSize: '0.75rem' }}>🏛️ MIT Data Structures &amp; Logic</div>
+                    <div className="text-muted" style={{ fontSize: '0.75rem' }}>🏛️ Imperial Data Structures &amp; Logic</div>
                   </label>
                 </div>
                 <div className="col-md-4">
                   <input type="radio" className="btn-check" name="level" id="level_advanced" value="Advanced" />
                   <label className="btn btn-outline-custom w-100 p-2 text-start small" htmlFor="level_advanced">
                     <div className="fw-bold text-warning">Tier 3: Advanced</div>
-                    <div className="text-muted" style={{ fontSize: '0.75rem' }}>🏛️ Stanford &amp; CMU Systems &amp; AI</div>
+                    <div className="text-muted" style={{ fontSize: '0.75rem' }}>🏛️ MIT Systems &amp; AI</div>
                   </label>
                 </div>
               </div>

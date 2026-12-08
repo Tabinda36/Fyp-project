@@ -87,7 +87,7 @@ class DashboardApiTests(StudentApiBase):
         self.assertEqual(course['admin_course']['title'], 'Python Basics')
         self.assertEqual(course['daily_lessons_count'], 2)
         self.assertEqual(course['first_lesson_id'], gc.daily_lessons.first().id)
-        self.assertEqual(course['tier_display'], 'Harvard / MIT / Stanford St…')
+        self.assertEqual(course['tier_display'], 'ETH Zurich / Imperial / MIT…')
         self.assertEqual(data['grade'], 'Needs Improvement')
         self.assertEqual(data['active_course']['id'], gc.id)
         # Suggested course only when there are no generated courses and no assessment

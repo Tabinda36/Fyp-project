@@ -1505,7 +1505,7 @@ def build_dynamic_slides_from_content(lesson, base_data=None):
 
     day_num = lesson.day_number or 1
     clean_title = lesson.title
-    benchmark = "Harvard / MIT / Stanford Standard"
+    benchmark = "ETH Zurich / Imperial / MIT Standard"
     if lesson.course_level and lesson.course_level.benchmark:
         benchmark = lesson.course_level.benchmark
 

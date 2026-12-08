@@ -28,7 +28,7 @@ DEFAULT_COURSES = [
     },
     {
         "title": "Data Structures & Algorithms",
-        "description": "Rigorous theoretical and applied computer science curriculum benchmarked to Harvard CS50, MIT 6.006, and Stanford CS110 standards.",
+        "description": "Rigorous theoretical and applied computer science curriculum benchmarked to ETH Zurich, Imperial College London, and MIT standards.",
         "duration": "University Study Plan",
         "level": "All Levels"
     }
@@ -36,8 +36,8 @@ DEFAULT_COURSES = [
 
 class Command(BaseCommand):
     help = (
-        "Seeds complete, unconstrained university study plans (Harvard CS50, MIT 6.006, "
-        "Stanford & CMU CS110) across all courses in ALVIX. Pre-generates 10 academic lectures "
+        "Seeds complete, unconstrained university study plans (ETH Zurich, Imperial College London "
+        "and MIT) across all courses in ALVIX. Pre-generates 10 academic lectures "
         "per tier, 10-slide masterclass presentations with 40+ minute narrations, laboratory "
         "assignments, and diagnostic quizzes directly into the database."
     )

@@ -58,7 +58,7 @@
                             <i class="bi bi-mortarboard-fill me-2" style="color: #064e3b;"></i>University Curriculum, Modules & Syllabus Breakdown
                         </h4>
                         <p class="text-muted small mb-0 mt-1">
-                            Harvard CS50, MIT, and Stanford/CMU tiers. Content details are collapsed by default—click any topic headline to expand full reading, code blueprints, and assessments.
+                            ETH Zurich, Imperial College London, and MIT tiers. Content details are collapsed by default—click any topic headline to expand full reading, code blueprints, and assessments.
                         </p>
                     </div>
                     <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -81,11 +81,11 @@
                     <li class="nav-item" role="presentation">
                         <button class="nav-link {% if forloop.first %}active{% endif %} rounded-pill px-4 py-2 fw-bold" id="tier-tab-{{ tier.id }}" data-bs-toggle="pill" data-bs-target="#tier-pane-{{ tier.id }}" type="button" role="tab" style="font-size: 0.9rem;">
                             {% if tier.level == 'Beginner' %}
-                                <i class="bi bi-bank me-1 text-danger"></i> Harvard CS50 (Beginner)
+                                <i class="bi bi-bank me-1 text-danger"></i> ETH Zurich (Beginner)
                             {% elif tier.level == 'Intermediate' %}
-                                <i class="bi bi-cpu me-1 text-info"></i> MIT Logic (Intermediate)
+                                <i class="bi bi-cpu me-1 text-info"></i> Imperial College (Intermediate)
                             {% else %}
-                                <i class="bi bi-diagram-3-fill me-1 text-warning"></i> Stanford & CMU (Advanced)
+                                <i class="bi bi-diagram-3-fill me-1 text-warning"></i> MIT (Advanced)
                             {% endif %}
                         </button>
                     </li>
