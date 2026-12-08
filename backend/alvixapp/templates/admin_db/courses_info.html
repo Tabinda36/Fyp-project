@@ -306,8 +306,8 @@ body {
                     
                     <!-- Top Media Header -->
                     <div class="level-card-img-wrap">
-                        {% if card.image %}
-                        <img src="{{ card.image.url }}" class="level-card-img" alt="{{ card.title }}">
+                        {% if card.image_url %}
+                        <img src="{{ card.image_url }}" class="level-card-img" alt="{{ card.title }}">
                         {% else %}
                         <div class="d-flex align-items-center justify-content-center h-100 text-white">
                             <i class="bi bi-mortarboard display-5" style="color: #d4af37;"></i>

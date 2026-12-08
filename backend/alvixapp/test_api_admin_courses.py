@@ -95,7 +95,8 @@ class LevelsListTests(AdminCoursesApiBase):
         self.assertTrue(card['level_code'].startswith('ALV-BEG-'))
         self.assertEqual(card['lessons_count'], 1)
         self.assertEqual(card['description'], 'Desc')   # level has none -> parent course description
-        self.assertIsNone(card['image'])
+        # no upload -> the matching picture from static/images/ (course_images.py)
+        self.assertEqual(card['image'], '/static/images/OIP.webp')
 
         AdminCourse.objects.filter(pk=self.course.pk).update(course_type='Practical')
         self.assertEqual(self.client.get(f'{BASE}/levels/').json()['level_cards'][0]['duration'], '10 Days')
@@ -331,3 +332,20 @@ class LegacyTemplateViewTests(AdminCoursesApiBase):
         self.login_admin()
         res = self.client.post(reverse('admin_upload_lesson_ppt', kwargs={'lesson_id': self.daily.id}))
         self.assertRedirects(res, reverse('admin_dashboard'), fetch_redirect_response=False)
+
+
+class CourseCoverImageTests(TestCase):
+    def test_keyword_fallback_and_upload_precedence(self):
+        from types import SimpleNamespace
+
+        from .course_images import course_cover_url, default_course_image_path
+
+        self.assertEqual(default_course_image_path('Data Structures & Algorithms'), 'images/SDA.webp')
+        self.assertEqual(default_course_image_path('Full Stack Web Engineering'), 'images/web.jpg')
+        self.assertEqual(default_course_image_path('Graphical designing'), 'images/graphics.jpg')
+        self.assertIsNone(default_course_image_path('Ethical Hacking'))
+        self.assertIsNone(course_cover_url(None))
+        uploaded = SimpleNamespace(url='/media/course_images/x.jpg')
+        self.assertEqual(
+            course_cover_url(SimpleNamespace(title='Python', image=uploaded)), '/media/course_images/x.jpg'
+        )

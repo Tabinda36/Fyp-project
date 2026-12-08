@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from ..certificate_service import generate_certificate_ai_review, topic_highlights
+from ..course_images import course_cover_url
 from ..forms import ReportForm, StudentProfileAssessmentForm, UserSettingsForm
 from ..models import GeneratedCourse, Profile
 from ..page_context import student as ctx
@@ -40,7 +41,7 @@ def _generated_course_payload(course):
         'image': file_url(getattr(course, 'image', None)),
         'admin_course': {
             'title': admin_course.title,
-            'image': file_url(admin_course.image),
+            'image': course_cover_url(admin_course),
             'course_code': admin_course.course_code,
         },
         'course_level': {'benchmark': benchmark} if course_level else None,
@@ -58,7 +59,7 @@ def _suggested_course_payload(course):
     return {
         'id': course.id,
         'title': course.title,
-        'image': file_url(course.image),
+        'image': course_cover_url(course),
         'course_code': course.course_code,
         'description': course.description,
         # {{ suggested_course.description|default:"..."|truncatewords:25 }}

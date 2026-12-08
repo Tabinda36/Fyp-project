@@ -11,8 +11,9 @@ from django.utils.formats import localize
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from ..course_images import course_cover_url
 from ..page_context import learning as ctx
-from .common import dt, file_url, ok
+from .common import dt, ok
 
 # ---------------------------------------------------------------------------
 # Serialization helpers
@@ -52,7 +53,7 @@ def admin_course_payload(ac):
         'title': ac.title,
         'description': ac.description,
         'course_code': ac.course_code,
-        'image': file_url(ac.image),
+        'image': course_cover_url(ac),
         'course_type': ac.course_type,
     }
 

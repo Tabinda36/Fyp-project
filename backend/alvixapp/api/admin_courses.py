@@ -19,9 +19,10 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from ..course_images import course_cover_url
 from ..models import DailyLesson
 from ..page_context import admin_courses as ctx
-from .common import IsAlvixAdmin, file_url, ok
+from .common import IsAlvixAdmin, ok
 
 
 # ---------------------------------------------------------------------------
@@ -168,7 +169,7 @@ def _course(course):
         'course_code': course.course_code,
         'description': course.description,
         'level': course.level,
-        'image': file_url(course.image),
+        'image': course_cover_url(course),
     }
 
 
@@ -200,7 +201,7 @@ class LevelsListView(AdminAPIView):
                 'level_is_intermediate': level_value == 'Intermediate',
                 'title': card['title'],
                 'slug': card['slug'],
-                'image': file_url(card['image']),
+                'image': card['image_url'],
                 'level_code': card['level_code'],
                 'course_title': card['course_title'],
                 'lessons_count': card['lessons_count'],

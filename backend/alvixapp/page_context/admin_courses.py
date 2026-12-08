@@ -10,6 +10,7 @@ from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils.text import slugify
 
+from ..course_images import course_cover_url
 from ..course_tier_service import create_course_tiers_and_curriculum
 from ..models import (
     AcademicLesson,
@@ -95,6 +96,7 @@ def build_courses_info_context(request):
             'course_title': parent.title if parent else '',
             'parent_title': parent.title if parent else '',
             'image': parent.image if parent and parent.image else None,
+            'image_url': course_cover_url(parent),
             'level_code': lvl.level_code or '',
             'description': lvl.description or (parent.description if parent else ''),
             'duration': course_plan_duration(parent.course_type if parent else None),
