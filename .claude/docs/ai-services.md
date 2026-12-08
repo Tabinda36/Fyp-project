@@ -28,3 +28,8 @@ All modules are in `alvixapp/`. SDK: `google-genai` (`genai.Client(api_key=...).
 - `generate_avatar_assets.py` — draws the 4 Inara PNG frames into `public/assets/avatar/` (keep).
 - `update_ai_services.py` — stale source-patching script with a wrong path; do not re-run.
 - `check_overlays.py`, `inspect_*.py` — debug greps hard-coded to another machine's path (`d:/ALIF/...`); safe to delete.
+
+## Tier content (`tier_curriculum.py`)
+- Tiers are benchmarked to the QS 2027 top 3 from different countries: Beginner = ETH Zurich (CH), Intermediate = Imperial College London (UK), Advanced = MIT (US). `TIER_PROFILES` holds each university's teaching style; both Gemini prompts (`generate_level_content_and_plan_with_ai`, `deep_curriculum_service.generate_curriculum_with_gemini`) include it plus "cover only this tier, stay on this course".
+- `course_domain()` picks the subject area (web, mobile, ai, data, security, design, software_design, cs, or generic). The deterministic fallback uses `DOMAIN_TIER_TOPICS` (CS courses keep `UNIVERSITY_LEVEL_TOPICS`), so tiers never repeat and non-CS courses never get CS topics.
+- `manage.py rebuild_tier_content [--dry-run] [--course X] [--no-ai] [--deep] [--include-students]` regenerates saved tiers. It never deletes student progress or submissions; `--include-students` only refreshes the text/assignment/quiz of students' lesson copies.

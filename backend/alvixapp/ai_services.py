@@ -741,18 +741,11 @@ UNIVERSITY_LEVEL_TOPICS = {
 
 SOFTWARE_COURSE = re.compile(
     r'python|java|programming|software|web|data|algorithm|comput|cod(e|ing)|developer|cyber|cloud|machine learning|systems|automata|'
-    r'artificial intelligence|\bai\b|network|devops|app development', re.I)
+    r'artificial intelligence|\bai\b|network|devops|app(lication)? development|mobile|android|\bios\b|flutter', re.I)
 
 
 def is_software_course(title):
     return bool(SOFTWARE_COURSE.search(title or ''))
-
-
-def neutral_topics(course_title):
-    return [{'title': f"{head} {course_title}", 'bullets': [
-        f"Key terms used in {course_title}", f"Main ideas behind {head.lower()} {course_title}",
-        "A worked example from real life", "Common mistakes and how to avoid them"]}
-        for head in ('Introduction to', 'Core Concepts of', 'Methods Used in', 'Applications of')]
 
 
 def neutral_assignment_and_quiz(course_title, topic_title):
@@ -1028,9 +1021,13 @@ def get_curated_level_content_and_plan(course_title, level_name='Beginner', cour
        Topics distributed across days.
        Each day has exactly one lesson, one assignment, and one quiz.
     """
+    from .tier_curriculum import domain_tier_topics, tier_profile
     level_key = level_name if level_name in UNIVERSITY_LEVEL_TOPICS else 'Beginner'
-    raw_topics = UNIVERSITY_LEVEL_TOPICS[level_key] if is_software_course(course_title) else neutral_topics(course_title)
-    
+    # Course-specific topics per tier (web, mobile, AI, data, security, design, ...); pure
+    # computer-science courses keep the university CS topics below.
+    raw_topics = domain_tier_topics(course_title, level_key) or UNIVERSITY_LEVEL_TOPICS[level_key]
+    profile = tier_profile(level_key)
+
     content_topics = []
     for idx, t in enumerate(raw_topics, start=1):
         content_topics.append({
@@ -1055,7 +1052,8 @@ def get_curated_level_content_and_plan(course_title, level_name='Beginner', cour
         topic = content_topics[topic_idx]
         
         day_title = f"Day {day}: {topic['title']} - In-Depth Study"
-        overview = f"In this lecture, students master key principles of {topic['title']}, focusing on foundational clarity and mechanical execution."
+        overview = (f"In this lecture, students master key principles of {topic['title']} in {course_title}, "
+                    f"focusing on {profile['overview_focus']} ({profile['university']} benchmark).")
         takeaway = f"Complete the Day {day} hands-on laboratory assignment and pass the diagnostic quiz."
         
         topics_html = "".join([f"<li class='mb-1'><i class='bi bi-check-circle-fill text-success me-2'></i>{b}</li>" for b in topic['bullets'][:3]])
@@ -1169,11 +1167,20 @@ def generate_level_content_and_plan_with_ai(admin_course, level_name='Beginner',
     
     if use_ai and api_key:
         try:
+            from .tier_curriculum import tier_profile, tier_scope_summary
+            profile = tier_profile(level_name)
             client = genai.Client(api_key=api_key)
             prompt = (
                 f"You are the ALVIX Academic Curriculum Architect for ranked universities ({benchmark_name}).\n"
                 f"Generate the Course CONTENT and LESSON PLAN for the course: \"{course_title}\".\n"
                 f"Target Level: \"{level_name}\"\n"
+                f"Benchmark university for this level: {profile['university']} ({profile['country']}, "
+                f"QS World University Rankings 2027 #{profile['qs_rank']}).\n"
+                f"Teach in {profile['approach']}\n"
+                f"This course has three separate levels ({tier_scope_summary()}). Cover ONLY the {level_name} "
+                f"scope ({profile['scope']}) and do not repeat topics that belong to the other two levels.\n"
+                f"Every topic must be specifically about \"{course_title}\". Do not add generic programming or "
+                f"computer-science topics unless the course itself is about programming or computer science.\n"
                 f"Course Type: \"{norm_type}\"\n"
                 f"Exact Lesson Plan Days: {total_days}\n\n"
                 f"CRITICAL REQUIREMENTS:\n"

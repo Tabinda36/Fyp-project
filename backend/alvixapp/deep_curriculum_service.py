@@ -23,6 +23,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils.text import slugify
 
+from .tier_curriculum import course_domain, tier_profile, tier_scope_summary
 from .models import (
     AdminCourse,
     CourseLevel,
@@ -126,6 +127,7 @@ def generate_curriculum_with_gemini(course_level):
         benchmark_config = BENCHMARK_PROMPT_GUIDES.get(level_name, BENCHMARK_PROMPT_GUIDES['Beginner'])
         course_title = course_level.parent_course.title
         overview = course_level.parent_course.description or course_title
+        profile = tier_profile(level_name)
 
         prompt = f"""
 You are the Distinguished Chair of Curriculum Architecture for ALVIX and Senior Fellow at {benchmark_config['university']}.
@@ -133,8 +135,16 @@ Your task is to design an EXHAUSTIVE, UNRESTRICTED, and WORLD-CLASS curriculum f
 COURSE: "{course_title}"
 LEVEL: "{level_name}"
 ACADEMIC BENCHMARK: "{benchmark_config['benchmark_title']}"
-PEDAGOGICAL PHILOSOPHY:
+BENCHMARK UNIVERSITY: {profile['university']} ({profile['country']}, QS World University Rankings 2027 #{profile['qs_rank']})
+TEACHING STYLE: {profile['approach']}
+PEDAGOGICAL PHILOSOPHY (for programming / computer-science courses):
 {benchmark_config['philosophy']}
+
+LEVEL BOUNDARIES:
+- The course has three separate levels: {tier_scope_summary()}.
+- Cover ONLY the {level_name} scope ({profile['scope']}); do not repeat topics owned by the other two levels.
+- Every module and lesson must be specifically about "{course_title}". If the course is not a programming
+  subject, apply the same depth to its own domain and do not add unrelated programming topics or code.
 
 REQUIREMENTS:
 1. Generate between 4 to 6 comprehensive Modules scaling with the full scope of {course_title}.
@@ -344,6 +354,25 @@ def generate_academic_engine_curriculum(course_level):
             ]
         }
     ]
+
+    # Non-computer-science courses: build the modules from this tier's course-specific topics
+    # (set by course_tier_service before the deep curriculum runs) instead of the CS modules.
+    level_topics = [t for t in (course_level.content_topics or []) if t.get('title') and t.get('bullets')]
+    if course_domain(course_title) != 'cs' and len(level_topics) >= 3:
+        module_configs = [
+            {
+                'order': idx,
+                'title': f"Module {idx}: {topic['title']}",
+                'desc': (f"{topic['title']} in {course_title}, taught to the {benchmark_config['university']} "
+                         f"{level_name} standard."),
+                'hours': 6 if idx < len(level_topics) else 12,
+                'lessons': [
+                    (str(bullet), f"{bullet} — part of {topic['title']} ({level_name} level).")
+                    for bullet in topic['bullets'][:3]
+                ],
+            }
+            for idx, topic in enumerate(level_topics[:5], start=1)
+        ]
 
     current_slide_num = 3
 
