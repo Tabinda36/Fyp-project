@@ -647,6 +647,9 @@ class LecturePlayer {
             ? value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
             : value)));
         const type = slide.type || 'cover';
+        // Slide pictures come only from this site's static/media files (or https).
+        const imageUrl = /^(\/static\/|\/media\/|https:\/\/)/.test(slide.image_url || '') ? slide.image_url : '';
+        const imageAlt = slide.image_alt || slide.title || '';
 
         let html = '';
 
@@ -677,6 +680,7 @@ class LecturePlayer {
                     </div>
 
                     <div class="my-auto py-2">
+                        ${imageUrl ? `<img src="${imageUrl}" alt="${imageAlt}" class="slide-cover-image rounded-3 mb-3 shadow" style="max-height: 120px; max-width: 220px; object-fit: cover; border: 2px solid #D4AF37;" loading="lazy">` : ''}
                         <h1 class="display-6 fw-bold text-white mb-2" style="letter-spacing: -0.5px; text-shadow: 0 2px 10px rgba(0,0,0,0.4);">
                             ${slide.title || this.lessonTitle}
                         </h1>
@@ -755,7 +759,9 @@ class LecturePlayer {
 
             const codeVal = slide.code || slide.code_snippet || '';
             const diagramVal = slide.diagram || slide.data_flow || '';
+            const steps = Array.isArray(slide.visual_steps) ? slide.visual_steps : [];
             let rightBlockHtml = '';
+            let leftColClass = 'col-lg-6';
             if (codeVal) {
                 rightBlockHtml = `
                     <div class="col-lg-6">
@@ -765,6 +771,21 @@ class LecturePlayer {
                                 <span class="badge bg-dark text-warning border border-warning" style="font-size: 0.7rem;">Executable</span>
                             </div>
                             <pre class="slide-code-box mb-0 p-3 text-warning font-monospace" style="font-size: 0.82rem; max-height: 270px; overflow-y: auto;">${codeVal}</pre>
+                        </div>
+                    </div>
+                `;
+            } else if (steps.length > 0) {
+                rightBlockHtml = `
+                    <div class="col-lg-6">
+                        <div class="h-100 p-3 rounded-3 bg-light border border-success-subtle" style="border-left: 4px solid #D4AF37 !important;">
+                            <div class="text-success fw-bold small mb-2"><i class="bi bi-diagram-3-fill me-1 text-warning"></i>Step-by-step workflow</div>
+                            ${steps.map((step, sIdx) => `
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="d-inline-flex align-items-center justify-content-center rounded-circle fw-bold flex-shrink-0" style="width: 28px; height: 28px; background: #064E3B; color: #D4AF37; font-size: 0.8rem;">${sIdx + 1}</span>
+                                    <div class="flex-grow-1 p-2 rounded-2 bg-white border shadow-sm small fw-semibold text-dark">${step}</div>
+                                </div>
+                                ${sIdx < steps.length - 1 ? '<div class="text-warning ps-2" style="line-height: 1;"><i class="bi bi-arrow-down"></i></div>' : ''}
+                            `).join('')}
                         </div>
                     </div>
                 `;
@@ -782,6 +803,15 @@ class LecturePlayer {
                         </div>
                     </div>
                 `;
+            } else if (imageUrl) {
+                leftColClass = 'col-lg-7';
+                rightBlockHtml = `
+                    <div class="col-lg-5">
+                        <figure class="h-100 m-0 d-flex align-items-center justify-content-center p-2 rounded-3 bg-light border border-success-subtle">
+                            <img src="${imageUrl}" alt="${imageAlt}" class="img-fluid rounded-3 slide-topic-image" style="max-height: 260px; object-fit: contain;" loading="lazy">
+                        </figure>
+                    </div>
+                `;
             }
 
             html = `
@@ -795,7 +825,7 @@ class LecturePlayer {
                         </div>
                         <h4 class="fw-bold text-success mb-3">${slide.title || `Concept Exploration ${idx + 1}`}</h4>
                         <div class="row g-3 align-items-stretch">
-                            <div class="${(codeVal || diagramVal) ? 'col-lg-6' : 'col-12'}">
+                            <div class="${rightBlockHtml ? leftColClass : 'col-12'}">
                                 <ul class="list-unstyled mb-0">${pointsHtml}</ul>
                             </div>
                             ${rightBlockHtml}

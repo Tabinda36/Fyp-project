@@ -79,31 +79,44 @@ def build_lesson_player_context(request, lesson_id):
     lesson_poster_url = None
 
     try:
+        from ..lecture_deck import canonical_lesson_for, forget_deck, stale_deck
         from ..ppt_generator import (
             NARRATION_VERSION, build_dynamic_slides_from_content, enrich_lecture_with_narrations,
         )
-        pdata = lesson.presentation_data if isinstance(lesson.presentation_data, dict) else {}
+        # A student's copy shows the deck of the admin's lesson for the same tier and day, so the
+        # admin and every student always see the same slides.
+        owner = canonical_lesson_for(lesson) or lesson
+        pdata = owner.presentation_data if isinstance(owner.presentation_data, dict) else {}
+        if stale_deck(pdata):
+            forget_deck(owner)
+            pdata = {}
         slides_list = pdata.get('slides_list', [])
         # Ensure all dynamic slides (13+ slides) from content/syllabus are generated & matched with PPT
         if not pdata or (len(slides_list) < 10 and pdata.get('source') not in ('uploaded_ppt', 'plain')):
-            lecture_data = build_dynamic_slides_from_content(lesson)
-            pdata = enrich_lecture_with_narrations(lecture_data, lesson)
+            lecture_data = build_dynamic_slides_from_content(owner)
+            pdata = enrich_lecture_with_narrations(lecture_data, owner)
             try:
-                lesson.presentation_data = pdata
-                lesson.save(update_fields=['presentation_data'])
+                owner.presentation_data = pdata
+                owner.save(update_fields=['presentation_data'])
             except Exception:
                 pass
             slides_list = pdata.get('slides_list', [])
         elif pdata.get('source') != 'uploaded_ppt' and pdata.get('narration_version', 1) < NARRATION_VERSION:
             # Deck is fine but its spoken narration uses older templates (e.g. repeating the lesson
             # title on every slide): refresh the narration only, keeping the slides as they are.
-            pdata = enrich_lecture_with_narrations(pdata, lesson)
+            pdata = enrich_lecture_with_narrations(pdata, owner)
             try:
-                lesson.presentation_data = pdata
-                lesson.save(update_fields=['presentation_data'])
+                owner.presentation_data = pdata
+                owner.save(update_fields=['presentation_data'])
             except Exception:
                 pass
             slides_list = pdata.get('slides_list', [])
+        if owner is not lesson and lesson.presentation_data != pdata:
+            lesson.presentation_data = pdata
+            try:
+                lesson.save(update_fields=['presentation_data'])
+            except Exception:
+                pass
         presentation_data = pdata
         presentation_json = json.dumps(presentation_data)
     except Exception as e:

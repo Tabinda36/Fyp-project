@@ -1045,18 +1045,25 @@ def get_curated_level_content_and_plan(course_title, level_name='Beginner', cour
     norm_type = 'Theoretical' if course_type == 'Theory' else course_type
     total_days = durations.get(norm_type, durations.get('Mixed', 12))
     
+    from .lecture_deck import day_focus, topic_assignment_and_quiz
     lesson_plan = []
     num_topics = len(content_topics)
+    topic_of_day = [min(num_topics - 1, (day - 1) * num_topics // total_days) for day in range(1, total_days + 1)]
     for day in range(1, total_days + 1):
-        topic_idx = min(num_topics - 1, (day - 1) * num_topics // total_days)
+        topic_idx = topic_of_day[day - 1]
         topic = content_topics[topic_idx]
-        
-        day_title = f"Day {day}: {topic['title']} - In-Depth Study"
+        # A topic spread over several days studies different points on each of them.
+        parts = topic_of_day.count(topic_idx)
+        part = topic_of_day[:day - 1].count(topic_idx)
+        focus = day_focus(topic['bullets'], part, parts)
+
+        suffix = f"Part {part + 1} of {parts}" if parts > 1 else "In-Depth Study"
+        day_title = f"Day {day}: {topic['title']} - {suffix}"
         overview = (f"In this lecture, students master key principles of {topic['title']} in {course_title}, "
                     f"focusing on {profile['overview_focus']} ({profile['university']} benchmark).")
-        takeaway = f"Complete the Day {day} hands-on laboratory assignment and pass the diagnostic quiz."
-        
-        topics_html = "".join([f"<li class='mb-1'><i class='bi bi-check-circle-fill text-success me-2'></i>{b}</li>" for b in topic['bullets'][:3]])
+        takeaway = f"Complete the Day {day} hands-on assignment and pass the quiz on today's points."
+
+        topics_html = "".join([f"<li class='mb-1'><i class='bi bi-check-circle-fill text-success me-2'></i>{b}</li>" for b in focus])
         content_html = (
             f"<div class='curriculum-lesson-body'>"
             f"  <div class='alert alert-success border-0 mb-3' style='background: rgba(6, 78, 59, 0.08); border-left: 4px solid #064E3B !important;'>"
@@ -1073,53 +1080,10 @@ def get_curated_level_content_and_plan(course_title, level_name='Beginner', cour
             f"  </div>"
             f"</div>"
         )
-        
-        assignment = (
-            f"Day {day} Assignment ({norm_type} Track - {level_name} Level):\n"
-            f"Implement a verified solution applying the core concepts of '{topic['title']}' in {course_title}.\n"
-            f"1. Structure your code or analysis cleanly with modular boundaries.\n"
-            f"2. Validate all inputs defensively and document your reasoning.\n"
-            f"3. Submit your completed source code or summary notes."
-        )
-        
-        quiz = [
-            {
-                "question": f"What is the primary objective of Day {day} in {topic['title']}?",
-                "options": [
-                    "To establish deterministic modular execution and prevent edge-case failures.",
-                    "To write unstructured scripts without parameter validation.",
-                    "To bypass testing and deploy directly to production.",
-                    "To disable error handling for faster execution."
-                ],
-                "correct_answer": 0,
-                "explanation": "Modularity and deterministic execution guarantee reliable and maintainable systems."
-            },
-            {
-                "question": f"Why do top-ranked universities emphasize rigorous fundamentals in {level_name} courses?",
-                "options": [
-                    "To guarantee software correctness and architectural scalability under real workloads.",
-                    "To make code longer and more complex without purpose.",
-                    "To avoid using modern tools and libraries.",
-                    "To prevent automated compilers from optimizing code."
-                ],
-                "correct_answer": 0,
-                "explanation": "Foundational rigor prevents system crashes, memory leaks, and architectural debt."
-            },
-            {
-                "question": f"Which practice is required for the Day {day} assignment submission?",
-                "options": [
-                    "Defensive input validation and modular boundary separation.",
-                    "Using uninitialized global variables.",
-                    "Ignoring runtime error messages and warnings.",
-                    "Hardcoding arbitrary credentials in source files."
-                ],
-                "correct_answer": 0,
-                "explanation": "Defensive boundaries and input validation ensure that invalid states are caught safely."
-            }
-        ]
-        
-        if not is_software_course(course_title):
-            assignment, quiz = neutral_assignment_and_quiz(course_title, topic['title'])
+
+        other_points = [b for t in content_topics if t is not topic for b in t['bullets']]
+        assignment, quiz = topic_assignment_and_quiz(
+            course_title, level_name, day, topic['title'], focus, other_points)
 
         lesson_plan.append({
             'day_number': day,

@@ -6,6 +6,7 @@ from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase
 
+from .lecture_deck import DECK_VERSION
 from .models import (
     AdminCourse,
     AssignmentSubmission,
@@ -50,7 +51,7 @@ def make_course(user, title='Systems 101', days=2):
     for day in range(1, days + 1):
         lesson = DailyLesson.objects.create(
             generated_course=course, day_number=day, title=f'Day {day} Topic', content='Core content for the day.',
-            is_unlocked=(day == 1), presentation_data={'slides_list': SLIDES},
+            is_unlocked=(day == 1), presentation_data={'slides_list': SLIDES, 'deck_version': DECK_VERSION},
         )
         LessonTask.objects.create(
             lesson=lesson, assignment_question='Implement a slotted page header parser.',

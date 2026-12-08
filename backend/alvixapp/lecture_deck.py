@@ -1,0 +1,651 @@
+"""Lecture slides built from the lesson's own topic.
+
+Each day lesson belongs to one topic of its course tier (`CourseLevel.content_topics`), and the
+lesson text lists the points studied that day. The deck turns exactly those points into slides:
+
+    cover -> roadmap -> one slide per point of the day -> whole-topic map -> workflow diagram
+    -> code (only real code from the curriculum) -> real-world case -> mistakes & tips
+    -> assignment -> quiz -> summary
+
+Wording follows the subject area of the course (design, data, web, security, ...), so a Graphic
+Design lesson never gets programming slides. Every slide that benefits from a picture gets one
+(see `slide_visuals`). Admin (canonical) lessons and the students' copies build the same deck,
+because they share title, content, topics and task.
+
+The same subject-area wording also gives each day a topic-specific assignment and quiz
+(`topic_assignment_and_quiz`), used by the deterministic lesson plan in `ai_services`.
+"""
+import html
+import re
+
+from .slide_visuals import attach_slide_images
+from .tier_curriculum import course_domain, tier_profile
+
+# Bump when the deck layout or wording changes: saved decks with an older version are rebuilt
+# (decks made from an uploaded PowerPoint never are).
+DECK_VERSION = 3
+MIN_SLIDES = 10
+
+_SOFTWARE_GUIDE = {
+    'verb': 'Build',
+    'deliverable': 'source code with a short README',
+    'workflow': ['Understand the problem', 'Plan the solution', 'Implement it step by step',
+                 'Test with normal and edge cases', 'Review and improve'],
+    'rule': "Make it work correctly first, then make it clear, then make it fast.",
+    'mistakes': [
+        "Writing code before understanding the problem and its inputs.",
+        "Testing only the happy path and never the edge cases.",
+        "Copying a solution without being able to explain each line.",
+    ],
+    'tips': [
+        "Work through a small example by hand before you write code.",
+        "Test each step as soon as you write it instead of at the end.",
+        "Name things clearly: readable code is easier to fix and to grade.",
+    ],
+    'case': ("A software team adding a new feature",
+             "Bugs reached users because the team skipped {focus} while building the feature.",
+             "The team applied {topic} properly: they planned, tested each step and reviewed the code.",
+             "Fewer bugs reached users and later changes became faster and safer."),
+}
+
+DOMAIN_GUIDE = {
+    'web': {
+        'verb': 'Build',
+        'deliverable': 'project files (HTML/CSS/JS or framework code) with a short README',
+        'workflow': ['Define the page or feature', 'Structure the content', 'Style and lay it out',
+                     'Add behaviour and data', 'Test in the browser and deploy'],
+        'rule': "Build for the user first: correct content, accessible markup, then visual polish.",
+        'mistakes': [
+            "Ignoring how the page behaves on small screens.",
+            "Mixing structure, style and behaviour so changes break other parts.",
+            "Trusting user input without validating it on the server.",
+        ],
+        'tips': [
+            "Use the browser developer tools to inspect and debug every change.",
+            "Keep components small and reusable.",
+            "Check accessibility (labels, contrast, keyboard use) as you go.",
+        ],
+        'case': ("An online shop's product page",
+                 "Customers left the page because {focus} was handled poorly.",
+                 "The developers rebuilt the page using {topic} correctly and tested it on real devices.",
+                 "Pages loaded faster, worked on every screen size and sales improved."),
+    },
+    'mobile': {
+        'verb': 'Build',
+        'deliverable': 'app project files and screenshots from an emulator or phone',
+        'workflow': ['Sketch the screens', 'Build the layout', 'Add navigation and state',
+                     'Connect data or APIs', 'Test on devices and publish'],
+        'rule': "Design for small screens, touch input and unreliable networks.",
+        'mistakes': [
+            "Testing only on one screen size or one device.",
+            "Blocking the interface while data loads.",
+            "Ignoring app permissions and the user's privacy.",
+        ],
+        'tips': [
+            "Run the app on a real device early, not only in the emulator.",
+            "Show loading and error states for every network call.",
+            "Keep screens simple: one main task per screen.",
+        ],
+        'case': ("A food-delivery app",
+                 "Users gave low ratings because {focus} did not work well on their phones.",
+                 "The team reworked the app around {topic} and tested it on several devices.",
+                 "Crashes dropped and the app's store rating went up."),
+    },
+    'ai': {
+        'verb': 'Build',
+        'deliverable': 'notebook or code with results and a short explanation',
+        'workflow': ['Define the task', 'Prepare the data', 'Choose and train a model',
+                     'Evaluate the results', 'Deploy and monitor'],
+        'rule': "Good data and honest evaluation matter more than a bigger model.",
+        'mistakes': [
+            "Evaluating the model on the same data it was trained on.",
+            "Ignoring bias and gaps in the training data.",
+            "Trusting AI output without checking it.",
+        ],
+        'tips': [
+            "Start with a simple baseline and improve step by step.",
+            "Keep a separate test set and report clear metrics.",
+            "Write down every experiment so results can be repeated.",
+        ],
+        'case': ("A customer-support team automating replies",
+                 "The first assistant gave wrong answers because {focus} was skipped.",
+                 "The team rebuilt it using {topic} and tested it on real questions before launch.",
+                 "Answers became more accurate and staff spent less time on routine tickets."),
+    },
+    'data': {
+        'verb': 'Analyse',
+        'deliverable': 'notebook or spreadsheet with your results and a short summary',
+        'workflow': ['Ask a clear question', 'Collect and clean the data', 'Explore and analyse',
+                     'Visualise the findings', 'Report the insight'],
+        'rule': "Clean data and a clear question come before any chart or model.",
+        'mistakes': [
+            "Analysing data before checking it for missing or wrong values.",
+            "Drawing conclusions from a chart that hides the scale or sample size.",
+            "Confusing correlation with cause.",
+        ],
+        'tips': [
+            "Write the business question at the top of your work.",
+            "Check every column's type, range and missing values first.",
+            "Pick the simplest chart that answers the question.",
+        ],
+        'case': ("A retail chain reviewing its monthly sales",
+                 "Managers made a wrong stock decision because {focus} was done badly.",
+                 "Analysts redid the work using {topic} and presented one clear chart per question.",
+                 "Stock-outs fell and decisions were based on reliable numbers."),
+    },
+    'security': {
+        'verb': 'In a safe practice lab, demonstrate',
+        'deliverable': 'short lab report with screenshots and your findings',
+        'workflow': ['Define the scope and permission', 'Gather information', 'Identify weaknesses',
+                     'Test safely in the lab', 'Report and recommend fixes'],
+        'rule': "Only test systems you own or have written permission to test.",
+        'mistakes': [
+            "Testing a system without permission.",
+            "Reporting a weakness without explaining its risk and fix.",
+            "Relying on one security control instead of several layers.",
+        ],
+        'tips': [
+            "Practise in isolated labs and virtual machines.",
+            "Keep notes of every step so findings can be reproduced.",
+            "Think like a defender: every finding needs a fix.",
+        ],
+        'case': ("A company's customer portal",
+                 "Attackers found a weakness because {focus} had been overlooked.",
+                 "The security team applied {topic}, fixed the weakness and added monitoring.",
+                 "The weakness was closed and similar issues were caught early."),
+    },
+    'design': {
+        'verb': 'Design',
+        'deliverable': 'design file (PNG or PDF) with short notes on your choices',
+        'workflow': ['Understand the brief and audience', 'Research and gather references',
+                     'Sketch ideas', 'Create the design', 'Get feedback and refine'],
+        'rule': "Every design choice should serve the message and the audience.",
+        'mistakes': [
+            "Using too many fonts and colours in one design.",
+            "Ignoring alignment, spacing and visual hierarchy.",
+            "Designing without checking the brief or the audience.",
+        ],
+        'tips': [
+            "Start with rough sketches before opening design software.",
+            "Use a grid and consistent spacing.",
+            "Look at your design small and from a distance to test readability.",
+        ],
+        'case': ("A local café's rebrand",
+                 "The old menu and posters confused customers because {focus} was ignored.",
+                 "The designer rebuilt the brand materials using {topic}.",
+                 "Customers found items faster and the brand looked consistent everywhere."),
+    },
+    'software_design': {
+        'verb': 'Design',
+        'deliverable': 'design document with diagrams (and code where needed)',
+        'workflow': ['Gather requirements', 'Identify components', 'Define interfaces',
+                     'Model with diagrams', 'Review trade-offs'],
+        'rule': "Design for change: keep parts small, focused and loosely connected.",
+        'mistakes': [
+            "Designing everything up front without checking the requirements.",
+            "Creating classes that do too many things.",
+            "Choosing a pattern because it is popular, not because it fits.",
+        ],
+        'tips': [
+            "Draw the design before writing code.",
+            "Explain each trade-off you make in one sentence.",
+            "Review your design with someone else.",
+        ],
+        'case': ("A growing booking system",
+                 "Every change broke other features because {focus} was missing from the design.",
+                 "The architects redesigned the system around {topic} with clear components.",
+                 "New features shipped faster with fewer regressions."),
+    },
+    'cs': _SOFTWARE_GUIDE,
+}
+
+GENERAL_GUIDE = {
+    'verb': 'Prepare',
+    'deliverable': 'one page of written notes or a short practical report',
+    'workflow': ['Learn the idea', 'See an example', 'Practise it', 'Check your result',
+                 'Reflect and improve'],
+    'rule': "Understand the idea, practise it, then explain it in your own words.",
+    'mistakes': [
+        "Memorising words without understanding the idea.",
+        "Skipping practice and only reading.",
+        "Not checking your result against the lesson.",
+    ],
+    'tips': [
+        "Explain each point to a friend in simple words.",
+        "Practise with a small real example.",
+        "Write down one question you still have and look for the answer.",
+    ],
+    'case': ("A beginner learning this subject",
+             "Early attempts went wrong because {focus} was rushed.",
+             "Following {topic} step by step fixed the problem.",
+             "Results became consistent and the learner gained confidence."),
+}
+
+
+def subject_guide(course_title):
+    from .ai_services import is_software_course
+    domain = course_domain(course_title)
+    if domain in DOMAIN_GUIDE:
+        return DOMAIN_GUIDE[domain]
+    return _SOFTWARE_GUIDE if is_software_course(course_title) else GENERAL_GUIDE
+
+
+# ---------------------------------------------------------------------------
+# Day focus, assignment and quiz (used by the lesson plan)
+# ---------------------------------------------------------------------------
+
+def day_focus(bullets, part, parts):
+    """The points a day studies when one topic spans `parts` days (part is 0-based)."""
+    bullets = list(bullets or [])
+    if not bullets:
+        return []
+    if parts <= 1:
+        return bullets
+    size = max(2, -(-len(bullets) // parts))
+    start = (part * len(bullets)) // parts
+    return [bullets[(start + i) % len(bullets)] for i in range(min(size, len(bullets)))]
+
+
+def _options(correct, wrong, seed):
+    """Four options with the correct one at a position that varies by day."""
+    wrong = [w for w in wrong if w != correct][:3]
+    pos = seed % (len(wrong) + 1)
+    return wrong[:pos] + [correct] + wrong[pos:], pos
+
+
+def topic_assignment_and_quiz(course_title, level_name, day, topic_title, focus, other_points):
+    """Assignment text and a 3-question quiz about the day's own points."""
+    guide = subject_guide(course_title)
+    focus = list(focus) or [topic_title]
+    first = focus[0]
+    points = "; ".join(focus)
+    assignment = (
+        f"Day {day} Assignment: {topic_title} ({level_name} level)\n"
+        f"1. {guide['verb']} a small practice piece for {course_title} that uses: {points}.\n"
+        f"2. Explain in 3-5 sentences how you applied '{first}' and why it matters.\n"
+        f"3. Name one common mistake you avoided and how you checked your work.\n"
+        f"4. Submit your {guide['deliverable']}."
+    )
+
+    # Wrong answers come from other lessons of the same course, so they look plausible.
+    others = list(dict.fromkeys(p for p in other_points if p not in focus))
+    fallback = ["A point from a different course", "Only the lesson heading", "Nothing practical"]
+
+    def wrong_answers(start):
+        chosen = [others[(start + i) % len(others)] for i in range(min(3, len(others)))] if others else []
+        return chosen + fallback[:3 - len(chosen)]
+
+    quiz = []
+    options, answer = _options(first, wrong_answers(day), day)
+    quiz.append({
+        'question': f"Which of these is studied in today's lesson on '{topic_title}'?",
+        'options': options, 'correct_answer': answer,
+        'explanation': f"Today's lesson covers '{first}'. The other options belong to other lessons of {course_title}.",
+    })
+    second = focus[1] if len(focus) > 1 else first
+    options, answer = _options(second, wrong_answers(day + 3), day + 1)
+    quiz.append({
+        'question': f"Which point will you practise in the Day {day} assignment?",
+        'options': options, 'correct_answer': answer,
+        'explanation': f"The assignment asks you to apply '{second}' in a small practice piece for {course_title}.",
+    })
+    options, answer = _options(
+        f"Apply it in a small practice piece and explain each step",
+        ["Memorise the heading without trying it", "Copy a finished solution without checking it",
+         "Skip it and move to the next topic"], day + 2)
+    quiz.append({
+        'question': f"What is the best way to show you understand '{first}'?",
+        'options': options, 'correct_answer': answer,
+        'explanation': "Applying a point to your own example and explaining it shows real understanding.",
+    })
+    return assignment, quiz
+
+
+# ---------------------------------------------------------------------------
+# Deck
+# ---------------------------------------------------------------------------
+
+def lesson_topic_name(title):
+    """'Day 3: Colour Theory - Part 2 of 3' -> 'Colour Theory'."""
+    raw = str(title or '').strip()
+    topic = re.sub(r'^\s*Day\s*\d+\s*[:\-–]\s*', '', raw, flags=re.I)
+    topic = re.sub(r'\s*[-–]\s*(In-Depth Study|Part\s+\d+\s+of\s+\d+)\s*$', '', topic, flags=re.I)
+    return topic.strip(' :-') or raw
+
+
+def _plain(text):
+    return html.unescape(re.sub(r'<[^>]+>', ' ', str(text or ''))).strip()
+
+
+def _focus_from_content(content):
+    """The day's points: the list items of the lesson text."""
+    items = re.findall(r'<li[^>]*>(.*?)</li>', content or '', flags=re.I | re.S)
+    return [re.sub(r'\s+', ' ', _plain(i)) for i in items if _plain(i)]
+
+
+def _overview_from_content(content):
+    for para in re.findall(r'<p[^>]*>(.*?)</p>', content or '', flags=re.I | re.S):
+        text = re.sub(r'\s+', ' ', _plain(para))
+        if len(text) > 40:
+            return text
+    return ''
+
+
+def lesson_context(lesson):
+    """Everything the deck needs about one day lesson (admin or student copy)."""
+    level = lesson.course_level
+    gen = lesson.generated_course
+    course = None
+    if level is not None and level.parent_course_id:
+        course = level.parent_course
+    elif gen is not None:
+        course = gen.admin_course
+    course_title = (course.title.strip() if course else '') or 'this course'
+    level_name = (level.level if level is not None else '') or (gen.level if gen else '') or 'Beginner'
+    topics = list((level.content_topics if level is not None else None) or
+                  (gen.content_topics if gen is not None else None) or [])
+
+    topic_name = lesson_topic_name(lesson.title)
+    topic = next((t for t in topics if str(t.get('title', '')).strip().lower() == topic_name.lower()), None)
+    if topic is None:
+        topic = next((t for t in topics if str(t.get('title', '')).strip().lower() in topic_name.lower()
+                      and t.get('title')), None)
+    topic_points = [str(b) for b in (topic or {}).get('bullets', [])]
+    focus = _focus_from_content(lesson.content) or topic_points[:3] or [topic_name]
+
+    next_topic = None
+    if topic is not None and topic in topics:
+        idx = topics.index(topic)
+        if idx + 1 < len(topics):
+            next_topic = topics[idx + 1].get('title')
+
+    return {
+        'course': course,
+        'course_title': course_title,
+        'level': level_name,
+        'profile': tier_profile(level_name),
+        'day': lesson.day_number or 1,
+        'topic': topic_name,
+        'topic_points': topic_points or focus,
+        'focus': focus,
+        'overview': _overview_from_content(lesson.content),
+        'next_topic': next_topic,
+        'guide': subject_guide(course_title),
+    }
+
+
+def _code_examples(lesson):
+    examples = []
+    academic = getattr(lesson, 'academic_lesson', None)
+    for c in (getattr(academic, 'code_examples', None) or []):
+        if isinstance(c, dict) and str(c.get('code', '')).strip():
+            examples.append(c)
+    if not examples:
+        for idx, block in enumerate(re.findall(r'<pre[^>]*>(.*?)</pre>', lesson.content or '',
+                                               flags=re.I | re.S), start=1):
+            code = _plain(block)
+            if len(code) > 20:
+                examples.append({'title': f"Example {idx}", 'code': code[:1200]})
+    return examples[:2]
+
+
+def _use_cases(lesson):
+    academic = getattr(lesson, 'academic_lesson', None)
+    return [u for u in (getattr(academic, 'use_cases', None) or []) if isinstance(u, dict)][:1]
+
+
+def _task(lesson):
+    try:
+        return lesson.task
+    except Exception:
+        return None
+
+
+def _visible_points(slide):
+    """The list the slide player shows for slide types whose content lives in other fields."""
+    kind = slide.get('type')
+    if kind == 'case_study':
+        return [f"Context: {slide['company_context']}", f"Problem: {slide['problem_statement']}",
+                f"Solution: {slide['solution_architecture']}", f"Result: {slide['key_metric_impact']}"]
+    if kind == 'tips_and_pitfalls':
+        return ([f"Mistake: {m}" for m in slide['common_mistakes']]
+                + [f"Good habit: {t}" for t in slide['pro_tips']])
+    if kind == 'assignment':
+        return list(slide['assignment_tasks']) + [slide['next_day_preview']]
+    if kind == 'verification':
+        return list(slide['checklist']) + [slide['next_milestone']]
+    if kind == 'overview':
+        return list(slide['learning_objectives']) + [f"Rule of thumb: {slide['teacher_core_rule']}"]
+    if kind == 'architecture':
+        return list(slide['architecture_layers'])
+    return []
+
+
+def build_topic_deck(lesson, base_data=None):
+    """The lecture deck for one day lesson. Returns a presentation dict with `slides_list`."""
+    ctx = lesson_context(lesson)
+    guide, profile = ctx['guide'], ctx['profile']
+    topic, course_title, day = ctx['topic'], ctx['course_title'], ctx['day']
+    focus = ctx['focus']
+    slides = []
+
+    slides.append({
+        'type': 'cover',
+        'badge': f"DAY {day} • {ctx['level'].upper()} TIER",
+        'title': topic,
+        'course_name': course_title,
+        'subtitle': f"{profile['university']} ({profile['country']}) benchmark • {profile['overview_focus']}",
+        'key_points': focus[:3],
+    })
+
+    slides.append({
+        'type': 'overview',
+        'badge': f"DAY {day} ROADMAP",
+        'title': "What you will learn today",
+        'teacher_briefing': ctx['overview'] or (
+            f"Today we study {topic} in {course_title}, following {profile['university']}'s approach."),
+        'teacher_core_rule': guide['rule'],
+        'learning_objectives': [f"Explain and apply: {p}" for p in focus] + [
+            f"Complete the Day {day} assignment and quiz on {topic}"],
+    })
+
+    for idx, point in enumerate(focus, start=1):
+        slides.append({
+            'type': 'academic',
+            'badge': f"KEY POINT {idx} OF {len(focus)}",
+            'title': point,
+            'key_points': [
+                f"What it is: {point}, a core part of {topic}.",
+                f"Why it matters: at {ctx['level']} level the focus is {profile['overview_focus']}.",
+                f"Try it: {guide['verb'].lower()} a small practice piece that uses {point[:1].lower() + point[1:]}.",
+                f"Watch out: {guide['mistakes'][(idx - 1) % len(guide['mistakes'])]}",
+            ],
+            'speaker_notes': (
+                f"{point}. This is one of today's key points in {topic}. "
+                f"Work through it slowly, try it on your own example, and check the result."),
+        })
+
+    others = [p for p in ctx['topic_points'] if p not in focus]
+    if others:
+        slides.append({
+            'type': 'academic',
+            'badge': "TOPIC MAP",
+            'title': f"The whole topic: {topic}",
+            'key_points': [f"Today: {p}" for p in focus] + [f"Also in this topic: {p}" for p in others],
+            'speaker_notes': (f"Here is the whole topic of {topic}. Today we focus on {'; '.join(focus)}. "
+                              f"The other points are covered in the other lessons of this topic."),
+        })
+
+    steps = guide['workflow']
+    slides.append({
+        'type': 'architecture',
+        'badge': "WORKFLOW",
+        'title': f"How to work through {topic}",
+        'architecture_layers': list(steps),
+        'data_flow': " → ".join(steps),
+        'visual_steps': steps,
+        'key_invariants': [guide['rule']],
+    })
+
+    for idx, example in enumerate(_code_examples(lesson), start=1):
+        slides.append({
+            'type': 'code',
+            'badge': f"CODE EXAMPLE {idx}",
+            'title': str(example.get('title') or f"{topic}: example {idx}"),
+            'code_title': str(example.get('filename') or 'example'),
+            'code_snippet': str(example['code'])[:1000],
+            'teacher_observations': [str(example.get('explanation') or f"How this code applies {topic}.")],
+        })
+
+    focus_text = focus[0].lower()
+    cases = _use_cases(lesson)
+    if cases:
+        case = cases[0]
+        slides.append({
+            'type': 'case_study',
+            'badge': "REAL-WORLD CASE",
+            'title': f"Real-world use: {str(case.get('scenario') or topic)[:60]}",
+            'company_context': str(case.get('scenario') or topic),
+            'problem_statement': str(case.get('problem') or case.get('challenge') or
+                                     guide['case'][1].format(topic=topic, focus=focus_text)),
+            'solution_architecture': str(case.get('solution') or
+                                         guide['case'][2].format(topic=topic, focus=focus_text)),
+            'key_metric_impact': str(case.get('impact') or guide['case'][3]),
+        })
+    else:
+        context, problem, solution, impact = guide['case']
+        slides.append({
+            'type': 'case_study',
+            'badge': "REAL-WORLD CASE",
+            'title': f"Real-world use: {context}",
+            'company_context': context,
+            'problem_statement': problem.format(topic=topic, focus=focus_text),
+            'solution_architecture': solution.format(topic=topic, focus=focus_text),
+            'key_metric_impact': impact,
+        })
+
+    slides.append({
+        'type': 'tips_and_pitfalls',
+        'badge': "MISTAKES & TIPS",
+        'title': f"Common mistakes and good habits in {topic}",
+        'common_mistakes': list(guide['mistakes']),
+        'pro_tips': list(guide['tips']),
+    })
+
+    task = _task(lesson)
+    tasks = []
+    if task and task.assignment_question:
+        lines = [_plain(line) for line in str(task.assignment_question).split('\n')]
+        tasks = [line for line in lines if len(line) > 15 and not line.lower().startswith(f"day {day} assignment")]
+    slides.append({
+        'type': 'assignment',
+        'badge': "PRACTICE",
+        'title': f"Day {day} assignment",
+        'assignment_tasks': tasks[:4] or [
+            f"{guide['verb']} a small practice piece for {course_title} that uses: {'; '.join(focus)}.",
+            f"Submit your {guide['deliverable']}."],
+        'success_checklist': [f"I applied: {p}" for p in focus] + [f"I submitted my {guide['deliverable']}."],
+        'next_day_preview': f"Next: {ctx['next_topic'] or f'Day {day + 1} of {course_title}'}",
+    })
+
+    questions = (task.quiz_data if task and isinstance(task.quiz_data, list) else [])[:3]
+    if questions:
+        slides.append({
+            'type': 'quiz',
+            'badge': "QUICK CHECK",
+            'title': f"Day {day} quick check",
+            'questions': questions,
+            'key_points': [f"Q{i}: {q.get('question', '')}" for i, q in enumerate(questions, start=1)
+                           if isinstance(q, dict)],
+        })
+
+    slides.append({
+        'type': 'verification',
+        'badge': "SUMMARY",
+        'title': "Summary and next steps",
+        'checklist': [f"I can explain: {p}" for p in focus] + [f"I know the workflow: {' → '.join(steps[:3])} …"],
+        'next_milestone': f"Next topic: {ctx['next_topic']}" if ctx['next_topic'] else (
+            f"Day {day + 1} of {course_title}"),
+    })
+
+    while len(slides) < MIN_SLIDES:
+        point = ctx['topic_points'][len(slides) % len(ctx['topic_points'])]
+        slides.insert(-4, {
+            'type': 'academic',
+            'badge': "REVIEW",
+            'title': f"Review: {point}",
+            'key_points': [f"Recall: {point}.", f"Link it to today's topic, {topic}.",
+                           f"Give one example from {course_title}."],
+        })
+
+    for slide in slides:
+        if not slide.get('key_points'):
+            slide['key_points'] = _visible_points(slide)
+    attach_slide_images(slides, topic, course_title, ctx['course'])
+    for number, slide in enumerate(slides, start=1):
+        slide['slide_number'] = number
+
+    data = dict(base_data or {})
+    data.update({
+        'slides_list': slides,
+        'total_slides_count': len(slides),
+        'deck_version': DECK_VERSION,
+        'lesson_title': lesson.title,
+        'course_title': course_title,
+    })
+    return data
+
+
+def deck_is_current(pdata):
+    """True when a saved deck can be shown as it is (uploaded PowerPoints always can)."""
+    if not isinstance(pdata, dict) or not pdata.get('slides_list'):
+        return False
+    return pdata.get('source') == 'uploaded_ppt' or pdata.get('deck_version', 0) >= DECK_VERSION
+
+
+def stale_deck(pdata):
+    """True for a saved generated deck from before the current layout (to be rebuilt)."""
+    return bool(isinstance(pdata, dict) and (pdata.get('slides_list') or pdata.get('slides'))
+                and not deck_is_current(pdata))
+
+
+def canonical_lesson_for(lesson):
+    """The admin's lesson for a student's copy (same tier and day), else None."""
+    if not lesson.generated_course_id or not lesson.course_level_id:
+        return None
+    return type(lesson).objects.filter(
+        course_level_id=lesson.course_level_id, day_number=lesson.day_number,
+        generated_course__isnull=True).order_by('id').first()
+
+
+def forget_deck(lesson):
+    """Drops a lesson's saved deck and its narration audio so the next view builds a fresh one.
+    Uploaded PowerPoints are kept."""
+    from .ppt_service import _clear_audio
+    if isinstance(lesson.presentation_data, dict) and lesson.presentation_data.get('source') == 'uploaded_ppt':
+        return
+    lesson.presentation_data = None
+    if lesson.pk:
+        type(lesson).objects.filter(pk=lesson.pk).update(presentation_data=None)
+        _clear_audio(lesson.pk)
+
+
+def plain_narration(slide, course_title):
+    """Spoken text for one slide, read from the slide's own content (no software wording)."""
+    parts = [f"{slide.get('title', '')}."]
+    kind = slide.get('type')
+    if kind == 'cover':
+        parts.append(f"Welcome to today's {course_title} lesson. {slide.get('subtitle', '')}.")
+    if slide.get('teacher_briefing'):
+        parts.append(slide['teacher_briefing'])
+    for key in ('learning_objectives', 'key_points', 'architecture_layers', 'common_mistakes', 'pro_tips',
+                'assignment_tasks', 'checklist'):
+        for item in slide.get(key) or []:
+            parts.append(str(item).rstrip('.') + '.')
+    for key in ('teacher_core_rule', 'company_context', 'problem_statement', 'solution_architecture',
+                'key_metric_impact', 'next_milestone', 'next_day_preview'):
+        if slide.get(key):
+            parts.append(str(slide[key]).rstrip('.') + '.')
+    if kind == 'quiz':
+        parts.append("Answer these questions in the quiz after the lecture.")
+    return " ".join(p for p in parts if p.strip(' .'))

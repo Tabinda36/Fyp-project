@@ -1485,359 +1485,12 @@ def extract_syllabus_context(lesson):
 
 
 def build_dynamic_slides_from_content(lesson, base_data=None):
-    """
-    Dynamically synthesizes an unbounded, content-driven slide deck for a lesson.
-    Extracts all syllabus sections, code blueprints, enterprise use cases,
-    asymptotic complexity, lab challenges, and diagnostic quizzes from:
-      1. lesson.content (HTML long-form syllabus)
-      2. lesson.academic_lesson (deep reading, code examples, use cases, prompts)
-      3. lesson.task (assignment challenge & diagnostic quiz questions)
-    Automatically generates as many slides as needed to thoroughly explain every concept
-    (typically 10-16+ slides), with ZERO artificial limits.
-    """
-    course_title = "Professional Software Engineering"
-    if lesson.generated_course and lesson.generated_course.admin_course:
-        course_title = lesson.generated_course.admin_course.title
-    elif lesson.generated_course and lesson.generated_course.slug:
-        course_title = lesson.generated_course.slug.replace('-', ' ').title()
-    elif lesson.course_level and lesson.course_level.parent_course:
-        course_title = lesson.course_level.parent_course.title
-
-    day_num = lesson.day_number or 1
-    clean_title = lesson.title
-    benchmark = "ETH Zurich / Imperial / MIT Standard"
-    if lesson.course_level and lesson.course_level.benchmark:
-        benchmark = lesson.course_level.benchmark
-
-    syl = extract_syllabus_context(lesson)
-    syl_overview = syl["overview"]
-    syl_topics = syl["topics"]
-
-    # Extract code examples
-    code_examples = []
-    academic_lesson = getattr(lesson, 'academic_lesson', None)
-    if academic_lesson and academic_lesson.code_examples:
-        for c in academic_lesson.code_examples:
-            if isinstance(c, dict) and c.get('code'):
-                code_examples.append(c)
-
-    raw_html = getattr(lesson, 'content', '') or ""
-    # Extract pre/code blocks from HTML if no academic_lesson code examples
-    if not code_examples:
-        code_blocks = re.findall(r'<pre[^>]*><code[^>]*>(.*?)</code></pre>', raw_html, re.DOTALL | re.IGNORECASE)
-        if not code_blocks:
-            code_blocks = re.findall(r'<pre[^>]*>(.*?)</pre>', raw_html, re.DOTALL | re.IGNORECASE)
-        for idx, cb in enumerate(code_blocks):
-            clean_code = re.sub(r'<[^>]+>', '', cb).strip()
-            if len(clean_code) > 20:
-                code_examples.append({
-                    "title": f"{clean_title} Implementation Pattern {idx + 1}",
-                    "filename": f"{clean_title.lower().replace(' ', '_')}_part_{idx + 1}.py",
-                    "code": clean_code[:1200],
-                    "explanation": f"Production architecture pattern implementing defensive contracts and verified algorithms for {clean_title}."
-                })
-
-    # Extract use cases
-    use_cases = []
-    if academic_lesson and academic_lesson.use_cases:
-        for u in academic_lesson.use_cases:
-            if isinstance(u, dict):
-                use_cases.append(u)
-
-    # Extract quiz questions
-    quiz_questions = []
-    task = getattr(lesson, 'task', None)
-    if task and task.quiz_data:
-        quiz_questions = task.quiz_data if isinstance(task.quiz_data, list) else []
-    elif academic_lesson and academic_lesson.quiz_data:
-        quiz_questions = academic_lesson.quiz_data if isinstance(academic_lesson.quiz_data, list) else []
-
-    # Extract assignment prompt
-    assignment_prompt = ""
-    assignment_rubric = ""
-    if task and task.assignment_question:
-        assignment_prompt = task.assignment_question
-    elif academic_lesson and academic_lesson.assignment_prompt:
-        assignment_prompt = academic_lesson.assignment_prompt
-        assignment_rubric = academic_lesson.assignment_rubric or ""
-
-    # Extract concept headings from content (e.g. <h5> or <h4>)
-    heading_sections = []
-    h_matches = re.findall(r'<h[456][^>]*>(.*?)</h[456]>', raw_html, re.IGNORECASE)
-    for hm in h_matches:
-        ch = re.sub(r'<[^>]+>', '', hm).strip()
-        if len(ch) > 8 and not any(skip in ch.lower() for skip in ['quiz', 'assignment', 'overview', 'summary', 'introduction']):
-            heading_sections.append(ch)
-
-    slides = []
-
-    # Slide 1: Cover
-    slides.append({
-        "slide_number": 1,
-        "type": "cover",
-        "badge": f"ALVIX MASTER LECTURE • DAY {day_num}",
-        "title": clean_title,
-        "subtitle": "Comprehensive University Masterclass & Architectural Blueprint",
-        "course_name": course_title,
-        "instructor_meta": f"ALVIX Senior Faculty • {benchmark} Standard"
-    })
-
-    # Slide 2: Roadmap & Objectives
-    objectives = [
-        f"Master the core operational model and theoretical mechanics of {clean_title}",
-        f"Analyze memory layout, execution lifecycles, and under-the-hood contracts",
-        f"Inspect production code blueprints and implement defensive assertions",
-        f"Evaluate enterprise failure modes and mitigation strategies",
-        f"Complete laboratory engineering challenge and diagnostic validation"
-    ]
-    if syl_topics:
-        for i, t in enumerate(syl_topics[:3]):
-            if i + 1 < len(objectives):
-                objectives[i + 1] = f"Implement rigorous workflows for {t}"
-
-    slides.append({
-        "slide_number": 2,
-        "type": "overview",
-        "badge": f"DAY {day_num} ROADMAP",
-        "title": "Lecture Roadmap & Learning Objectives",
-        "teacher_briefing": (
-            f"Welcome to today's deep-dive masterclass on {clean_title}. In professional engineering, "
-            f"surface-level syntax is insufficient; true engineering velocity comes from understanding the underlying "
-            f"mechanics, execution invariants, and architectural trade-offs that govern mission-critical enterprise systems."
-        ),
-        "teacher_core_rule": f"Golden Rule of {clean_title}: Prioritize determinism, defensive validation, and modular encapsulation over clever shortcuts.",
-        "learning_objectives": objectives
-    })
-
-    # Slide 3: Core Theoretical Foundations
-    c1_points = [
-        f"Core computational model governing {clean_title} in production systems.",
-        "Deterministic state transitions and thread-safe execution boundaries.",
-        "Runtime lifecycle management, resource allocation, and teardown invariants."
-    ]
-    c2_points = [
-        f"Algorithmic intuition and separation of concerns across architectural layers.",
-        "Elimination of silent failure modes through strict input contracts.",
-        "Zero-regression verification patterns ensuring long-term maintainability."
-    ]
-    slides.append({
-        "slide_number": 3,
-        "type": "concepts",
-        "badge": "THEORETICAL FOUNDATIONS",
-        "title": f"Theoretical Mechanics & Principles: {clean_title}",
-        "concept_1": {"name": f"1. Mathematical & Computational Foundations", "points": c1_points},
-        "concept_2": {"name": f"2. Execution Lifecycle & Invariants", "points": c2_points},
-        "concept_3": {"name": f"3. Production Contract Enforcement", "points": [
-            "Input contract assertion and early error isolation.",
-            "Immutable data pipelines reducing side effects.",
-            "Sub-millisecond latency budgets and deterministic throughput."
-        ]}
-    })
-
-    # Slide 4: System Architecture & Execution Pipeline
-    slides.append({
-        "slide_number": 4,
-        "type": "architecture",
-        "badge": "SYSTEM ARCHITECTURE",
-        "title": f"Execution Architecture & Data Flow: {clean_title}",
-        "architecture_layers": [
-            f"1. Ingestion / API Gateway Layer: Validates incoming payloads for {clean_title}.",
-            "2. Core Orchestration Engine: Dispatches business logic with zero contention.",
-            "3. State & Persistence Engine: Ensures transactional atomicity and ACID compliance.",
-            "4. Telemetry & Observability Bus: Streams latency metrics and health probes."
-        ],
-        "data_flow": f"Client Request → Schema Validation → Pipeline Execution ({clean_title}) → Audit Log → Output",
-        "key_invariants": [
-            "All state transitions must satisfy preconditions before persistence.",
-            "Failures trigger atomic rollbacks with detailed audit context."
-        ]
-    })
-
-    # Dynamic Additional Concept / Deep-Dive Slides (from content headings)
-    if heading_sections:
-        for idx, h_title in enumerate(heading_sections[:3], start=1):
-            slides.append({
-                "slide_number": len(slides) + 1,
-                "type": "academic",
-                "badge": f"DEEP DIVE SECTION {idx}",
-                "title": h_title,
-                "key_points": [
-                    f"In-depth analysis of {h_title} within the context of {clean_title}.",
-                    "Systemic trade-offs between computational overhead and developer velocity.",
-                    "Memory layout considerations, garbage collection cycles, and cache friendliness.",
-                    "Defensive edge-case handling against unexpected input distributions."
-                ],
-                "speaker_notes": f"In this section, we analyze the operational specifics of {h_title}. Note how this mechanism preserves system stability under concurrent peak loads."
-            })
-
-    # Dynamic Code Blueprint Slides (One per code example, unbounded!)
-    if code_examples:
-        for idx, cex in enumerate(code_examples, start=1):
-            snippet = cex.get('code', '')
-            ctitle = cex.get('title', f"Production Blueprint {idx}")
-            fname = cex.get('filename', f"blueprint_{idx}.py")
-            expl = cex.get('explanation', f"Step-by-step implementation blueprint for {clean_title}.")
-            slides.append({
-                "slide_number": len(slides) + 1,
-                "type": "code",
-                "badge": f"LIVE CODE BLUEPRINT {idx}",
-                "title": ctitle,
-                "code_title": fname,
-                "code_snippet": snippet[:1000] if len(snippet) > 1000 else snippet,
-                "teacher_observations": [
-                    f"Observation 1: Type safety and deterministic signature for {clean_title}.",
-                    "Observation 2: Early boundary validation preventing invalid state propagation.",
-                    f"Observation 3: {expl[:120]}",
-                    "Observation 4: Modular decomposition allowing isolated unit testing."
-                ]
-            })
-    else:
-        slides.append({
-            "slide_number": len(slides) + 1,
-            "type": "code",
-            "badge": "LIVE CODE BLUEPRINT",
-            "title": f"Production Implementation Blueprint: {clean_title}",
-            "code_title": f"{clean_title.lower().replace(' ', '_')}_blueprint.py",
-            "code_snippet": (
-                f"# ALVIX Masterclass - {clean_title}\n"
-                f"# Architecture Blueprint & Enterprise Implementation\n\n"
-                f"def execute_pipeline(payload: dict) -> dict:\n"
-                f"    # Step 1: Input contract validation\n"
-                f"    if not payload or 'token' not in payload:\n"
-                f"        raise ValueError('Invalid contract payload')\n"
-                f"    \n"
-                f"    # Step 2: Core domain processing\n"
-                f"    result = transform_state(payload)\n"
-                f"    \n"
-                f"    # Step 3: Verified post-conditions\n"
-                f"    assert result is not None, 'Null invariant violated'\n"
-                f"    return {{'status': 'success', 'data': result}}\n"
-            ),
-            "teacher_observations": [
-                "Defensive contract validation prevents upstream corruptions.",
-                "Pure functional transform maintains deterministic outcomes.",
-                "Post-condition assertions guarantee zero runtime silent errors."
-            ]
-        })
-
-    # Dynamic Enterprise Case Studies (One per use case, unbounded!)
-    if use_cases:
-        for idx, uc in enumerate(use_cases, start=1):
-            slides.append({
-                "slide_number": len(slides) + 1,
-                "type": "case_study",
-                "badge": f"PRODUCTION CASE STUDY {idx}",
-                "title": f"Enterprise Architecture: {uc.get('scenario', 'Production System')[:50]}",
-                "company_context": uc.get('scenario', f"High-Scale Distributed Production Platform in {course_title}"),
-                "problem_statement": f"Legacy pipeline experienced throughput bottlenecks and unverified state mutations during {clean_title} operations.",
-                "solution_architecture": uc.get('solution', f"Engineers re-architected the subsystem utilizing modern patterns for {clean_title}."),
-                "key_metric_impact": "Latency reduced by 62%, error rates dropped to 0.001%, and operational resilience scaled linearly."
-            })
-    else:
-        slides.append({
-            "slide_number": len(slides) + 1,
-            "type": "case_study",
-            "badge": "PRODUCTION CASE STUDY",
-            "title": f"Enterprise Production Post-Mortem: {clean_title}",
-            "company_context": f"Global Hyperscale SaaS Platform ({course_title})",
-            "problem_statement": f"Subsystem bottlenecks led to cascading timeout cascades during high-concurrency spikes in {clean_title}.",
-            "solution_architecture": f"Refactored into decoupled micro-services with defensive contracts and deterministic pipelines.",
-            "key_metric_impact": "P99 latency slashed from 850ms to 42ms; 99.999% availability achieved under 50,000 req/sec."
-        })
-
-    # Slide: Algorithmic Bounds & Memory Profile
-    slides.append({
-        "slide_number": len(slides) + 1,
-        "type": "complexity",
-        "badge": "ASYMPTOTIC ANALYSIS",
-        "title": "Algorithmic Bounds & Memory Allocation Profile",
-        "time_complexity": "O(1) optimal lookup, amortized O(N) linear pipeline sweeps",
-        "space_complexity": "O(N) contiguous buffer allocation with zero memory fragmentation",
-        "cache_locality": "Spatial and temporal locality optimized for modern CPU L1/L2 data caches",
-        "trade_offs": "Trades minimal initialization memory for predictable, zero-jitter sub-millisecond execution"
-    })
-
-    # Slide: Teacher's Pro Tips vs Common Beginner Mistakes
-    slides.append({
-        "slide_number": len(slides) + 1,
-        "type": "tips_and_pitfalls",
-        "badge": "EXPERT GUIDANCE",
-        "title": "Teacher Pro Tips vs Common Beginner Anti-Patterns",
-        "common_mistakes": [
-            f"1. Premature optimization: Writing convoluted micro-optimizations before verifying correctness in {clean_title}.",
-            "2. Ignoring boundary invariants: Allowing unvalidated inputs to propagate deeply into core domain engines.",
-            "3. Silent exception swallowing: Catching generic exceptions without structured logging or atomic rollback."
-        ],
-        "pro_tips": [
-            f"1. Establish formal invariants: Write assertions for pre- and post-conditions on all public {clean_title} interfaces.",
-            "2. Profile before refactoring: Use realistic synthetic workloads to measure actual CPU and memory bottlenecks.",
-            "3. Design for testability: Keep business logic pure and decoupled from I/O and external network dependencies."
-        ]
-    })
-
-    # Slide: Daily Practical Lab Challenge
-    lab_tasks = [
-        f"Step 1: Implement the baseline architecture pattern for {clean_title} according to specifications.",
-        "Step 2: Add comprehensive unit assertions covering boundary conditions and invalid payloads.",
-        "Step 3: Benchmark performance against algorithmic complexity targets and verify zero memory leaks."
-    ]
-    if assignment_prompt:
-        clean_prompt = re.sub(r'<[^>]+>', ' ', assignment_prompt).strip()
-        lines = [line.strip() for line in clean_prompt.split('\n') if line.strip() and len(line.strip()) > 15]
-        if lines:
-            lab_tasks = lines[:3]
-
-    slides.append({
-        "slide_number": len(slides) + 1,
-        "type": "assignment",
-        "badge": "LABORATORY CHALLENGE",
-        "title": f"Day {day_num} Laboratory Engineering Challenge",
-        "assignment_tasks": lab_tasks,
-        "success_checklist": [
-            "All test assertions pass with 100% code coverage.",
-            "Conforms strictly to the architectural blueprint and type annotations.",
-            "Memory footprint and execution time meet asymptotic budgets.",
-            "Code is cleanly formatted, documented, and ready for automated evaluation."
-        ],
-        "next_day_preview": f"Day {day_num + 1} Preview: Advancing to next-tier architecture and real-world system integration!"
-    })
-
-    # Slide: Diagnostic Assessment Checkpoints (if quiz questions exist)
-    if quiz_questions:
-        slides.append({
-            "slide_number": len(slides) + 1,
-            "type": "quiz",
-            "badge": "DIAGNOSTIC ASSESSMENT",
-            "title": f"Day {day_num} Diagnostic Concept Checkpoints",
-            "questions": quiz_questions[:3],
-            "instructor_notes": (
-                f"Diagnostic assessments verify true conceptual understanding of {clean_title}. "
-                "Examine each distractor carefully to reinforce mental models and prevent production anti-patterns."
-            )
-        })
-
-    # Slide: Automated Verification & Next Milestone
-    slides.append({
-        "slide_number": len(slides) + 1,
-        "type": "verification",
-        "badge": "AUTOMATED VERIFICATION",
-        "title": "Automated Verification & Next Milestone Preview",
-        "checklist": [
-            f"Formal verification assertions completed for {clean_title}",
-            "Memory profiling matches theoretical asymptotic bounds",
-            "Diagnostic assessment logged on ALVIX academic ledger"
-        ],
-        "next_milestone": f"Day {day_num + 1} of syllabus in {course_title}."
-    })
-
-    # Renumber slides sequentially 1..N
-    for i, s in enumerate(slides, start=1):
-        s["slide_number"] = i
-
-    base = base_data or {}
-    base["slides_list"] = slides
-    base["total_slides_count"] = len(slides)
-    return base
+    """The lecture deck of a day lesson, built from the lesson's own topic and points
+    (see `lecture_deck.build_topic_deck`): one slide per point of the day, a workflow diagram,
+    real code only when the curriculum has some, a real-world case, the day's assignment and quiz,
+    and a picture on every slide that benefits from one."""
+    from .lecture_deck import build_topic_deck
+    return build_topic_deck(lesson, base_data=base_data)
 
 
 # Bump when the narration templates change: stored decks with an older version have their
@@ -1861,7 +1514,7 @@ def _short_lesson_topic(title):
     """'Day 1: Computational Foundations - In-Depth Study' -> 'Computational Foundations'."""
     raw = str(title or '').strip()
     topic = re.sub(r'^\s*Day\s*\d+\s*[:\-–]\s*', '', raw, flags=re.I)
-    topic = re.sub(r'\s*[-–]\s*In-Depth Study\s*$', '', topic, flags=re.I)
+    topic = re.sub(r'\s*[-–]\s*(In-Depth Study|Part\s+\d+\s+of\s+\d+)\s*$', '', topic, flags=re.I)
     return topic.strip(' :-') or raw
 
 
@@ -1891,17 +1544,15 @@ def _without_repeated_lesson_title(narration, opener_topic, lesson_title, lesson
 
 
 def _plain_lecture(lesson, course_title, lesson_topic):
-    """Slides and speech built only from this lesson's own topics (no software wording)."""
-    topics = extract_syllabus_context(lesson)["topics"] or [lesson_topic]
-    slides = [{"type": "cover", "title": lesson_topic, "key_points": topics,
-               "narration": f"Welcome to {course_title}. Today we study {lesson_topic}."}]
-    slides += [{"type": "concept", "title": t, "key_points": [t],
-                "narration": f"{t}. Think about what this means in {course_title}, "
-                             f"and write down one example of your own."} for t in topics]
-    for number, slide in enumerate(slides, start=1):
-        slide["slide_number"] = number
-    return {"slides_list": slides, "total_slides": len(slides), "source": "plain",
-            "narration_version": NARRATION_VERSION}
+    """Slides and speech built only from this lesson's own topic and points (no software wording)."""
+    from .lecture_deck import build_topic_deck, plain_narration
+    data = build_topic_deck(lesson)
+    for slide in data["slides_list"]:
+        slide["narration"] = slide["teacher_narration"] = plain_narration(slide, course_title)
+        slide["narration_version"] = NARRATION_VERSION
+    data.update({"total_slides": len(data["slides_list"]), "source": "plain",
+                 "narration_version": NARRATION_VERSION})
+    return data
 
 
 def enrich_lecture_with_narrations(data, lesson):
@@ -2326,6 +1977,9 @@ def get_or_generate_lesson_lecture(lesson, ensure_audio=True):
     If cached presentation_data has at least 10 slides, reuses it.
     Otherwise, generates the full dynamic 13+ slide deck via build_dynamic_slides_from_content.
     """
+    from .lecture_deck import forget_deck, stale_deck
+    if stale_deck(lesson.presentation_data):
+        forget_deck(lesson)
     if lesson.presentation_data and isinstance(lesson.presentation_data, dict):
         slides_count = len(lesson.presentation_data.get("slides_list", []))
         if slides_count >= 10:

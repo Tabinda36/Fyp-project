@@ -33,3 +33,14 @@ All modules are in `alvixapp/`. SDK: `google-genai` (`genai.Client(api_key=...).
 - Tiers are benchmarked to the QS 2027 top 3 from different countries: Beginner = ETH Zurich (CH), Intermediate = Imperial College London (UK), Advanced = MIT (US). `TIER_PROFILES` holds each university's teaching style; both Gemini prompts (`generate_level_content_and_plan_with_ai`, `deep_curriculum_service.generate_curriculum_with_gemini`) include it plus "cover only this tier, stay on this course".
 - `course_domain()` picks the subject area (web, mobile, ai, data, security, design, software_design, cs, or generic). The deterministic fallback uses `DOMAIN_TIER_TOPICS` (CS courses keep `UNIVERSITY_LEVEL_TOPICS`), so tiers never repeat and non-CS courses never get CS topics.
 - `manage.py rebuild_tier_content [--dry-run] [--course X] [--no-ai] [--deep] [--include-students]` regenerates saved tiers. It never deletes student progress or submissions; `--include-students` only refreshes the text/assignment/quiz of students' lesson copies.
+
+## Lecture slides (`lecture_deck.py`, `slide_visuals.py`)
+- `build_topic_deck(lesson)` builds the slides from the lesson's own topic (`CourseLevel.content_topics`) and the points listed in its text: cover, roadmap, one slide per point of the day, topic map, workflow diagram (`visual_steps`), code only when the curriculum has real code, a real-world case, mistakes and tips, assignment, quiz and summary. Wording follows the course's subject area, so design and data courses get no programming slides.
+- A topic spread over several days studies different points each day (`day_focus`). Titles read `Day N: <topic> - Part k of n`. The day's assignment and quiz come from `topic_assignment_and_quiz`, and the wrong quiz answers are points from other lessons of the same course.
+- Pictures: the cover and case-study slides use the course photo (`course_cover_url`), and other slides use a topic illustration from `static/images/topics/*.svg`, matched on the slide title, then the topic, then the course. Code, quiz and workflow slides get no picture. The player only shows `image_url` values under `/static/`, `/media/` or `https://`.
+- `DECK_VERSION`: saved generated decks from an older version are rebuilt on the next view, and their old narration audio is deleted. Decks from uploaded PowerPoints are never rebuilt.
+- Admin and student lessons match:
+  - A student's lesson page shows the deck of the admin (canonical) lesson for the same tier and day.
+  - `align_student_lesson` copies the title, text, module links and assignment/quiz on every fetch or sync.
+  - Once a student has submitted for a day, that day's assignment and quiz stay as they were.
+  - Progress is never touched.

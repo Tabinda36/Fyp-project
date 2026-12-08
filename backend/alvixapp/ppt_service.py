@@ -33,6 +33,7 @@ import threading
 from django.conf import settings
 from django.db import transaction
 
+from .lecture_deck import DECK_VERSION
 from .models import DailyLesson, PresentationSlide
 
 logger = logging.getLogger(__name__)
@@ -675,7 +676,8 @@ def is_placeholder_deck(pdata):
 
 def is_presentation_complete(pdata):
     """Deck is ready: real slides, each with explanation + narration (audio is handled separately)."""
-    if not isinstance(pdata, dict) or is_placeholder_deck(pdata):
+    from .lecture_deck import deck_is_current
+    if not isinstance(pdata, dict) or is_placeholder_deck(pdata) or not deck_is_current(pdata):
         return False
     slides = pdata.get('slides_list') or []
     if not slides:
@@ -754,6 +756,11 @@ def _collect_slides(lesson):
             lesson.save(update_fields=['presentation_data'])
         except Exception:
             pass
+        pdata = None
+
+    from .lecture_deck import forget_deck, stale_deck
+    if pdata and stale_deck(pdata):
+        forget_deck(lesson)
         pdata = None
 
     if pdata and pdata.get('slides_list') and len(pdata['slides_list']) >= 10:
@@ -904,6 +911,7 @@ def generate_and_save_admin_lesson_ppt_and_audio(lesson, generate_audio=True, us
         'course_title': course_title,
         'day_number': lesson.day_number,
         'source': src,
+        'deck_version': DECK_VERSION,
         'total_slides': len(payload_slides),
         'slides_list': payload_slides,
     }

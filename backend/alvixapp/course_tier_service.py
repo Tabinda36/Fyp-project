@@ -182,10 +182,13 @@ def create_course_tiers_and_curriculum(admin_course, force=False, use_ai=False):
                     is_unlocked=True,  # every day of the plan is open (owner request)
                     is_completed=False,
                 )
-            else:
+            elif lesson.title != clean_title or lesson.content != content_html.strip():
                 lesson.title = clean_title
                 lesson.content = content_html.strip()
                 lesson.save(update_fields=['title', 'content'])
+                # The slides were built from the old text: rebuild them on the next view.
+                from .lecture_deck import forget_deck
+                forget_deck(lesson)
 
             # Exactly one assignment and one quiz per day
             LessonTask.objects.update_or_create(
@@ -274,7 +277,10 @@ def sync_student_lessons_from_canonical(gen_course):
     if course_level.content_topics:
         gen_course.content_topics = course_level.content_topics
     gen_course.course_type = norm_type
-    gen_course.save(update_fields=['content_topics', 'course_type'])
+    # The student's course always names the same course and tier as the admin's.
+    gen_course.level = course_level.level
+    gen_course.admin_course_id = course_level.parent_course_id
+    gen_course.save(update_fields=['content_topics', 'course_type', 'level', 'admin_course'])
 
     existing_student_lessons = DailyLesson.objects.filter(generated_course=gen_course).order_by('day_number')
     # Add only the days the student does not have yet: existing lessons carry their progress.
@@ -322,10 +328,12 @@ def sync_student_lessons_from_canonical(gen_course):
                 assignment_data=getattr(can_task, 'assignment_data', {}),
                 quiz_data=can_task.quiz_data
             )
-    # Sync any missing tasks, PPT files, or presentation data on existing student lessons
+    # Keep existing student lessons the same as the admin's lessons (title, text, slides, and the
+    # assignment/quiz while the student has not submitted them yet). Progress is never touched.
     for s_lesson in existing_student_lessons:
         canonical = canonical_lessons.filter(day_number=s_lesson.day_number).first()
         if canonical:
+            align_student_lesson(s_lesson, canonical)
             has_task = False
             try:
                 if hasattr(s_lesson, 'task') and s_lesson.task:
@@ -360,6 +368,34 @@ def sync_student_lessons_from_canonical(gen_course):
         ).exclude(id__in=AssignmentSubmission.objects.values('lesson_id')
         ).exclude(id__in=QuizSubmission.objects.values('lesson_id')).delete()
     return canonical_count
+
+
+def align_student_lesson(s_lesson, canonical):
+    """Makes a student's copy of a day match the admin's lesson, keeping all progress."""
+    fields = []
+    for name in ('title', 'content'):
+        if getattr(s_lesson, name) != getattr(canonical, name):
+            setattr(s_lesson, name, getattr(canonical, name))
+            fields.append(name)
+    for name in ('module_id', 'academic_lesson_id'):
+        if getattr(canonical, name) and getattr(s_lesson, name) != getattr(canonical, name):
+            setattr(s_lesson, name, getattr(canonical, name))
+            fields.append(name[:-3])
+    if fields:
+        s_lesson.save(update_fields=fields)
+
+    source = getattr(canonical, 'task', None) if hasattr(canonical, 'task') else None
+    if source is None:
+        return
+    submitted = (AssignmentSubmission.objects.filter(lesson=s_lesson).exists()
+                 or QuizSubmission.objects.filter(lesson=s_lesson).exists())
+    if submitted:
+        return  # the student's results must stay matched to the questions they answered
+    LessonTask.objects.update_or_create(lesson=s_lesson, defaults={
+        'assignment_question': source.assignment_question,
+        'assignment_data': getattr(source, 'assignment_data', {}),
+        'quiz_data': source.quiz_data,
+    })
 
 
 def fetch_and_enroll_student_in_level(user, course_level, pace='Standard', objective='Skill Improvement'):
