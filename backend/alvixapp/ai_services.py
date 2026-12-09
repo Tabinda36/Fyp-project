@@ -1046,23 +1046,19 @@ def get_curated_level_content_and_plan(course_title, level_name='Beginner', cour
     norm_type = 'Theoretical' if course_type == 'Theory' else course_type
     total_days = durations.get(norm_type, durations.get('Mixed', 12))
     
-    from .lecture_deck import day_focus, topic_assignment_and_quiz
+    from .lecture_deck import lecture_aspects, plan_lectures, topic_assignment_and_quiz
     lesson_plan = []
-    num_topics = len(content_topics)
-    topic_of_day = [min(num_topics - 1, (day - 1) * num_topics // total_days) for day in range(1, total_days + 1)]
+    # One lecture per day, each on its own subject: the topics' study points, in order.
+    lectures = plan_lectures(content_topics, total_days)
+    all_lectures = [title for _, title in lectures]
     for day in range(1, total_days + 1):
-        topic_idx = topic_of_day[day - 1]
-        topic = content_topics[topic_idx]
-        # A topic spread over several days studies different points on each of them.
-        parts = topic_of_day.count(topic_idx)
-        part = topic_of_day[:day - 1].count(topic_idx)
-        focus = day_focus(topic['bullets'], part, parts)
+        topic, lecture = lectures[day - 1]
+        focus = lecture_aspects(lecture)
 
-        suffix = f"Part {part + 1} of {parts}" if parts > 1 else "In-Depth Study"
-        day_title = f"Day {day}: {topic['title']} - {suffix}"
-        overview = (f"In this lecture, students master key principles of {topic['title']} in {course_title}, "
-                    f"focusing on {profile['overview_focus']} ({profile['university']} benchmark).")
-        takeaway = f"Complete the Day {day} hands-on assignment and pass the quiz on today's points."
+        day_title = f"Day {day}: {lecture}"
+        overview = (f"In this lecture, students learn about {lecture}, part of {topic['title']} "
+                    f"in {course_title}, focusing on {profile['overview_focus']} ({profile['university']} benchmark).")
+        takeaway = f"Complete the Day {day} hands-on assignment and pass the quiz on today's lecture."
 
         topics_html = "".join([f"<li class='mb-1'><i class='bi bi-check-circle-fill text-success me-2'></i>{b}</li>" for b in focus])
         content_html = (
@@ -1082,14 +1078,15 @@ def get_curated_level_content_and_plan(course_title, level_name='Beginner', cour
             f"</div>"
         )
 
-        other_points = [b for t in content_topics if t is not topic for b in t['bullets']]
+        other_lectures = [t for t in all_lectures if t != lecture]
         assignment, quiz = topic_assignment_and_quiz(
-            course_title, level_name, day, topic['title'], focus, other_points)
+            course_title, level_name, day, lecture, [lecture] + focus[1:], other_lectures)
 
         lesson_plan.append({
             'day_number': day,
             'title': day_title,
             'topic_title': topic['title'],
+            'lecture_title': lecture,
             'overview': overview,
             'takeaway': takeaway,
             'content': content_html,

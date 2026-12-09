@@ -733,58 +733,56 @@ def generate_deep_university_curriculum(course_level, force=False, use_ai=True):
             CourseModule.objects.filter(course_level=course_level).delete()
             template_slides.delete()
 
-        created_lessons = []
-        total_modules_count = 0
-        total_lessons_count = 0
-
-        # 1. Save Modules & Academic Lessons
-        for mod_item in curriculum_data.get('modules', []):
-            module_obj = CourseModule.objects.create(
+        # 1. Modules, academic lessons and curriculum slides, in bulk (one query per table).
+        module_items = curriculum_data.get('modules', [])
+        modules = CourseModule.objects.bulk_create([
+            CourseModule(
                 course_level=course_level,
                 admin_course=course_level.parent_course,
                 order=mod_item.get('order', 1),
                 title=mod_item.get('title', f"Module {mod_item.get('order', 1)}"),
                 description=mod_item.get('description', ''),
                 pedagogical_focus=mod_item.get('pedagogical_focus', course_level.benchmark),
-                estimated_hours=mod_item.get('estimated_hours', 6)
-            )
-            total_modules_count += 1
-
-            for les_item in mod_item.get('lessons', []):
-                les_obj = AcademicLesson.objects.create(
-                    module=module_obj,
-                    course_level=course_level,
-                    order=les_item.get('order', 1),
-                    title=les_item.get('title'),
-                    summary=les_item.get('summary', ''),
-                    reading_content=les_item.get('reading_content', ''),
-                    code_examples=les_item.get('code_examples', []),
-                    use_cases=les_item.get('use_cases', []),
-                    assignment_prompt=les_item.get('assignment_prompt', ''),
-                    assignment_rubric=les_item.get('assignment_rubric', ''),
-                    quiz_data=les_item.get('quiz_data', []),
-                    estimated_minutes=les_item.get('estimated_minutes', 45)
-                )
-                created_lessons.append(les_obj)
-                total_lessons_count += 1
-
-        # 2. Save Presentation Slides (15 to 30+ Slides)
-        slides_list = curriculum_data.get('slides', [])
-        total_slides_count = 0
-        for s_idx, slide_item in enumerate(slides_list, start=1):
-            matching_lesson = created_lessons[s_idx % len(created_lessons)] if created_lessons else None
-            PresentationSlide.objects.create(
+                estimated_hours=mod_item.get('estimated_hours', 6),
+            ) for mod_item in module_items
+        ])
+        created_lessons = AcademicLesson.objects.bulk_create([
+            AcademicLesson(
+                module=module_obj,
                 course_level=course_level,
-                lesson=matching_lesson,
+                order=les_item.get('order', 1),
+                title=les_item.get('title'),
+                summary=les_item.get('summary', ''),
+                reading_content=les_item.get('reading_content', ''),
+                code_examples=les_item.get('code_examples', []),
+                use_cases=les_item.get('use_cases', []),
+                assignment_prompt=les_item.get('assignment_prompt', ''),
+                assignment_rubric=les_item.get('assignment_rubric', ''),
+                quiz_data=les_item.get('quiz_data', []),
+                estimated_minutes=les_item.get('estimated_minutes', 45),
+            )
+            for module_obj, mod_item in zip(modules, module_items)
+            for les_item in mod_item.get('lessons', [])
+        ])
+        total_modules_count = len(modules)
+        total_lessons_count = len(created_lessons)
+
+        # 2. Presentation slides
+        slides_list = curriculum_data.get('slides', [])
+        PresentationSlide.objects.bulk_create([
+            PresentationSlide(
+                course_level=course_level,
+                lesson=created_lessons[s_idx % len(created_lessons)] if created_lessons else None,
                 slide_number=slide_item.get('slide_number', s_idx),
                 title=slide_item.get('title', f"Slide {s_idx}"),
                 bullet_points=slide_item.get('bullet_points', []),
                 speaker_notes=slide_item.get('speaker_notes', ''),
                 code_snippet=slide_item.get('code_snippet', ''),
                 diagram_or_visual=slide_item.get('diagram_or_visual', ''),
-                slide_category=slide_item.get('slide_category', 'Concept')
-            )
-            total_slides_count += 1
+                slide_category=slide_item.get('slide_category', 'Concept'),
+            ) for s_idx, slide_item in enumerate(slides_list, start=1)
+        ])
+        total_slides_count = len(slides_list)
 
         # 3. Synchronize / Enrich DailyLesson for Student Compatibility
         # If canonical DailyLessons already established (e.g. 7, 10, 12 days by settings), preserve them!

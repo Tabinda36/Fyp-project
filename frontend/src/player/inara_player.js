@@ -954,6 +954,22 @@ class LecturePlayer {
                 ${card('bi-stars', 'Rule of thumb', slide.teacher_core_rule, '#FEF9E7', '#B8860B', false, 'rule')}`, 200));
         }
 
+        if (type === 'tools') {
+            const priceStyle = { 'Free': 'background:#DCFCE7;color:#166534;', 'Free plan': 'background:#E0F2FE;color:#075985;', 'Paid': 'background:#FEF3C7;color:#92400E;' };
+            const tools = list(slide.tools).map((tool, i) => `
+                <div class="col-md-6"><div data-pen="tool-${i}" class="h-100 d-flex gap-3 align-items-start p-3 rounded-3 bg-white border shadow-sm">
+                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 flex-shrink-0" style="width:42px;height:42px;background:${i % 2 ? '#FEF9E7' : '#ECFDF5'};color:${i % 2 ? '#B8860B' : GREEN};font-size:1.3rem;"><i class="bi bi-tools"></i></span>
+                    <div class="flex-grow-1" style="min-width:0;">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <span class="fw-bold" style="color:${GREEN};">${tool.name || ''}</span>
+                            <span class="badge rounded-pill flex-shrink-0" style="${priceStyle[tool.price] || 'background:#F1F5F9;color:#334155;'}">${tool.price || ''}</span>
+                        </div>
+                        <div class="small text-dark mt-1" style="line-height:1.4;">${tool.use || ''}</div>
+                    </div>
+                </div></div>`).join('');
+            return page(withPicture(`<div class="row g-2">${tools}</div>`, 220));
+        }
+
         if (type === 'academic' && slide.teaching) {
             const t = slide.teaching;
             const ideas = list(t.key_ideas);

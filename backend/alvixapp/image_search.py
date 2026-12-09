@@ -171,7 +171,8 @@ _GENERIC = {'diagram', 'photo', 'image', 'picture', 'illustration', 'example', '
             'simple', 'data', 'first', 'new', 'good', 'bad', 'real', 'world', 'part', 'parts', 'layer',
             'layers', 'state', 'model', 'models', 'management', 'analysis', 'security', 'cyber',
             'artificial', 'intelligence', 'graphic', 'architecture', 'pattern', 'patterns', 'logo',
-            'view', 'views', 'setting', 'running', 'working', 'making', 'building', 'common', 'key'}
+            'view', 'views', 'setting', 'running', 'working', 'making', 'building', 'common', 'key',
+            'tool', 'tools', 'will', 'you', 'use', 'used', 'whole', 'topic', 'course', 'real'}
 _TECHNICAL = {'cs', 'software_design', 'web', 'mobile', 'ai', 'data', 'security'}
 
 
@@ -186,7 +187,8 @@ def key_terms(slide, course_title):
     """The words that make a picture about this slide's point (not just about the subject)."""
     hint_words = set(_words(DOMAIN_HINTS.values())) | set(_words(course_title))
     text = " ".join(str(x or '') for x in (slide.get('point') or slide.get('company_context') or slide.get('title'),
-                                           (slide.get('teaching') or {}).get('image_query')))
+                                           (slide.get('teaching') or {}).get('image_query'),
+                                           slide.get('image_query')))
     return {w for w in _words(text)
             if len(w) >= 3 and w not in _STOP and w not in _GENERIC and w not in hint_words}
 
@@ -211,7 +213,8 @@ def candidate_queries(slide, course_title):
     domain = course_domain(course_title)
     text = slide.get('point') or slide.get('company_context') or slide.get('title') or ''
     words = [w for w in re.findall(r"[A-Za-z0-9+#]+", text) if w.lower() not in _STOP]
-    queries = [(slide.get('teaching') or {}).get('image_query'), image_query(text, course_title)]
+    queries = [(slide.get('teaching') or {}).get('image_query') or slide.get('image_query'),
+               image_query(text, course_title)]
     if domain in _TECHNICAL or domain is None:
         queries.append(" ".join(words[:3] + ['diagram']))
     queries.append(" ".join(words[:3]))
@@ -243,7 +246,7 @@ def attach_web_images(slides, course_title, used=None):
         if slide.get('web_image'):
             used.add(slide['web_image']['url'])
             continue
-        if not slide.get('point') and slide.get('type') != 'case_study':
+        if not slide.get('point') and slide.get('type') not in ('case_study', 'tools'):
             continue
         terms = key_terms(slide, course_title)
         picture = None

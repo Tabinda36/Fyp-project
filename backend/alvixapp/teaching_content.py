@@ -139,7 +139,7 @@ def fallback_point_content(point, index, ctx):
 # AI (Gemini)
 # ---------------------------------------------------------------------------
 
-_TEXT_FIELDS = ('explanation', 'example', 'why_it_matters', 'takeaway', 'image_query')
+_TEXT_FIELDS = ('heading', 'explanation', 'example', 'why_it_matters', 'takeaway', 'image_query')
 
 
 def _valid_ai_answer(data, points):
@@ -173,19 +173,21 @@ def ai_teaching_content(ctx, points):
     prompt = f"""You write lecture slides for university students in Pakistan.
 Course: "{ctx['course_title']}" — {ctx['level']} level, benchmarked to {profile['university']} ({profile['country']}).
 Teaching style: {profile['approach']}
-Today's topic: "{ctx['topic']}". Points of today's lecture:
+Today's lecture: "{ctx['topic']}" (part of the topic "{ctx.get('main_topic') or ctx['topic']}").
+The lecture has these parts, one slide each:
 {listed}
 
-For EACH point, in the same order, write slide content for students (not instructions for the teacher):
-- explanation: 2-3 clear, accurate sentences that teach the point itself (definitions, how it works).
-- key_ideas: 3 short bullet facts a student should note down (max 12 words each).
+For EACH part, in the same order, write slide content for students (not instructions for the teacher):
+- heading: a specific slide heading for this part of today's lecture (max 8 words, no "What/How" filler).
+- explanation: 2-3 clear, accurate sentences that teach this part itself (definitions, how it works).
+- key_ideas: 3-4 important points a student should note down (max 12 words each).
 - example: one concrete, realistic example (a named app, product, company or everyday situation, ideally familiar in Pakistan) showing the point.
 - why_it_matters: one sentence on why this matters in real work.
 - takeaway: one short sentence to remember.
 - image_query: 2-5 words to search for a clear photo or diagram of this point (e.g. "MVVM architecture diagram").
 Also write one real-world case about today's topic: context, problem, solution, result (one sentence each).
 Use simple English. Stay strictly on this course's subject. Return ONLY JSON:
-{{"points": [{{"explanation": "", "key_ideas": ["", "", ""], "example": "", "why_it_matters": "", "takeaway": "", "image_query": ""}}],
+{{"points": [{{"heading": "", "explanation": "", "key_ideas": ["", "", ""], "example": "", "why_it_matters": "", "takeaway": "", "image_query": ""}}],
   "case": {{"context": "", "problem": "", "solution": "", "result": ""}}}}"""
     try:
         from google import genai
@@ -202,7 +204,109 @@ Use simple English. Stay strictly on this course's subject. Return ONLY JSON:
 
 
 # ---------------------------------------------------------------------------
-# Enriching saved decks (AI text + web pictures), in the background
+# Lecture script: about two minutes of teaching per slide
+# ---------------------------------------------------------------------------
+
+SCRIPT_VERSION = 1
+SCRIPT_MIN_WORDS = 220      # shorter answers are not used (the slide keeps its built-in narration)
+SCRIPT_BATCH = 6            # slides per Gemini call; batches run at the same time
+
+
+def _script_prompt(ctx, batch):
+    profile = ctx['profile']
+    slides = []
+    for slide in batch:
+        parts = "\n".join(f'    - target "{seg["target"]}": {seg["text"]}' for seg in slide.get('narration_segments') or [])
+        slides.append(f'  Slide {slide["slide_number"]} ({slide.get("type")}): "{slide.get("title", "")}"\n{parts}')
+    listed = "\n".join(slides)
+    return f"""You are Inara, a warm and expert university lecturer teaching "{ctx['course_title']}" to students in Pakistan
+({ctx['level']} level, {profile['university']} standard). Today's lecture: "{ctx['topic']}".
+Write what you SAY while each slide is on screen. Each slide is split into parts; each part has a target
+(the element on the slide your pen points at) and its content.
+
+{listed}
+
+Rules:
+- For every slide, keep exactly the same parts in the same order, with the same target values.
+- Expand every part into natural spoken teaching (2-5 sentences): explain the idea in depth, give a concrete
+  example or comparison (local examples welcome: Daraz, JazzCash, Careem, banks, universities), and connect it
+  to the topic. Do not just repeat the slide text.
+- Each slide must be 280-340 words in total (about two minutes of speech).
+- Speak to students ("you"); never give instructions to a teacher. No markdown, no lists, no emojis.
+- On a quiz slide, explain what each question checks but never reveal the answers.
+Return ONLY JSON: {{"slides": [{{"slide_number": 1, "parts": [{{"target": "title", "text": "..."}}]}}]}}"""
+
+
+def _valid_script(data, batch):
+    """{slide_number: parts} for slides whose answer keeps the targets and is long enough."""
+    if not isinstance(data, dict) or not isinstance(data.get('slides'), list):
+        return {}
+    wanted = {s['slide_number']: [seg['target'] for seg in s.get('narration_segments') or []] for s in batch}
+    out = {}
+    for item in data['slides']:
+        if not isinstance(item, dict) or item.get('slide_number') not in wanted:
+            continue
+        parts = [{'target': str(p.get('target', '')), 'text': str(p.get('text', '')).strip()}
+                 for p in item.get('parts') or [] if isinstance(p, dict)]
+        targets = wanted[item['slide_number']]
+        if not parts or any(p['target'] not in targets or not p['text'] for p in parts):
+            continue
+        if sum(len(p['text'].split()) for p in parts) < SCRIPT_MIN_WORDS:
+            continue
+        out[item['slide_number']] = parts
+    return out
+
+
+def _script_batch(api_key, ctx, batch):
+    try:
+        from google import genai
+        client = genai.Client(api_key=api_key)
+        response = client.models.generate_content(
+            model=settings.GEMINI_MODEL, contents=_script_prompt(ctx, batch),
+            config={'response_mime_type': 'application/json', 'max_output_tokens': 16384})
+        text = (response.text or '').strip().strip('`')
+        if text.startswith('json'):
+            text = text[4:]
+        return _valid_script(json.loads(text), batch)
+    except Exception as exc:
+        logger.warning("AI lecture script failed for %s: %s", ctx['topic'], exc)
+        return {}
+    finally:
+        close_old_connections()
+
+
+def ai_lecture_script(ctx, slides):
+    """{slide_number: parts}: Gemini's spoken lecture for the slides (about two minutes each)."""
+    from concurrent.futures import ThreadPoolExecutor
+    from .ai_helpers import get_gemini_api_key
+    api_key = get_gemini_api_key()
+    slides = [s for s in slides if s.get('narration_segments')]
+    if not api_key or not slides:
+        return {}
+    batches = [slides[i:i + SCRIPT_BATCH] for i in range(0, len(slides), SCRIPT_BATCH)]
+    result = {}
+    with ThreadPoolExecutor(max_workers=len(batches)) as pool:
+        for found in pool.map(lambda b: _script_batch(api_key, ctx, b), batches):
+            result.update(found)
+    return result
+
+
+def apply_lecture_script(pdata, script):
+    """Uses the AI script as each slide's narration (parts keep their pen targets). Returns the
+    numbers of the slides changed."""
+    changed = []
+    for slide in pdata.get('slides_list', []):
+        parts = script.get(slide.get('slide_number'))
+        if parts:
+            slide['narration_segments'] = parts
+            slide['narration'] = slide['teacher_narration'] = slide['speaker_notes'] = " ".join(p['text'] for p in parts)
+            slide['script_source'] = 'ai'
+            changed.append(slide['slide_number'])
+    return changed
+
+
+# ---------------------------------------------------------------------------
+# Enriching saved decks (AI text + web pictures + lecture script), in the background
 # ---------------------------------------------------------------------------
 
 def needs_enrichment(pdata):
@@ -211,7 +315,8 @@ def needs_enrichment(pdata):
     if not isinstance(pdata, dict) or not pdata.get('slides_list') or pdata.get('source') == 'uploaded_ppt':
         return False
     from .image_search import IMAGES_VERSION
-    wants_ai = _wants_ai(pdata) and bool(get_gemini_api_key())
+    key = bool(get_gemini_api_key())
+    wants_ai = key and (_wants_ai(pdata) or pdata.get('script_version', 0) < SCRIPT_VERSION)
     return wants_ai or pdata.get('images_version', 0) < IMAGES_VERSION
 
 
@@ -261,6 +366,13 @@ def enrich_lesson_deck(lesson_id, use_ai=True):
         pdata['images_searched'] = True
         pdata['images_version'] = IMAGES_VERSION
         changed = True
+    # Last: the spoken lecture, written from the final slide content (about two minutes a slide).
+    if use_ai and (changed or pdata.get('script_version', 0) < SCRIPT_VERSION):
+        script = ai_lecture_script(ctx, pdata['slides_list'])
+        if script:
+            changed_slides += apply_lecture_script(pdata, script)
+            pdata['script_version'] = SCRIPT_VERSION
+            changed = True
     if not changed:
         return False
     DailyLesson.objects.filter(pk=lesson.pk).update(presentation_data=pdata)
@@ -310,17 +422,40 @@ def start_ai_enrichment(lesson):
     return _run_in_background(f"lesson-{lesson.pk}", lambda: enrich_lesson_deck(lesson.pk))
 
 
-def enrich_level_decks(course_level, use_ai=True):
-    """Builds and improves the deck of every admin lesson of a tier. Returns how many changed."""
+PREP_WORKERS = 4   # lessons prepared at the same time
+
+
+def _enrich_one(lesson_id, use_ai):
+    try:
+        return bool(enrich_lesson_deck(lesson_id, use_ai=use_ai))
+    except Exception as exc:
+        logger.warning("Deck for lesson %s could not be prepared: %s", lesson_id, exc)
+        return False
+    finally:
+        close_old_connections()
+
+
+def enrich_levels_decks(levels, use_ai=True):
+    """Builds and improves the deck of every admin lesson of the tiers: the first lectures of all
+    tiers first, several lessons at a time. Returns how many changed."""
     from .models import DailyLesson
-    count = 0
-    for lesson_id in DailyLesson.objects.filter(course_level=course_level, generated_course__isnull=True
-                                                ).order_by('day_number').values_list('id', flat=True):
-        try:
-            count += bool(enrich_lesson_deck(lesson_id, use_ai=use_ai))
-        except Exception as exc:
-            logger.warning("Deck for lesson %s could not be prepared: %s", lesson_id, exc)
-    return count
+    ids = list(DailyLesson.objects.filter(course_level__in=list(levels), generated_course__isnull=True)
+               .order_by('day_number', 'course_level_id').values_list('id', flat=True))
+    if not ids:
+        return 0
+    if getattr(settings, 'RUNNING_TESTS', False):
+        return sum(_enrich_one(i, use_ai) for i in ids)  # tests: one at a time (SQLite)
+    from concurrent.futures import ThreadPoolExecutor
+    from django.db import connection
+    # SQLite (local development) allows one writer at a time; PostgreSQL takes several.
+    workers = 1 if connection.vendor == 'sqlite' else PREP_WORKERS
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return sum(pool.map(lambda i: _enrich_one(i, use_ai), ids))
+
+
+def enrich_level_decks(course_level, use_ai=True):
+    """Builds and improves the deck of every admin lesson of one tier. Returns how many changed."""
+    return enrich_levels_decks([course_level], use_ai=use_ai)
 
 
 def start_level_enrichment(levels, use_ai=True):
@@ -330,4 +465,4 @@ def start_level_enrichment(levels, use_ai=True):
     if not levels:
         return False
     key = "levels-" + "-".join(str(level.pk) for level in levels)
-    return _run_in_background(key, lambda: [enrich_level_decks(level, use_ai=use_ai) for level in levels])
+    return _run_in_background(key, lambda: enrich_levels_decks(levels, use_ai=use_ai))

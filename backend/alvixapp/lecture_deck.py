@@ -23,7 +23,7 @@ from .tier_curriculum import course_domain, tier_profile
 
 # Bump when the deck layout or wording changes: saved decks with an older version are rebuilt
 # (decks made from an uploaded PowerPoint never are).
-DECK_VERSION = 5
+DECK_VERSION = 6
 MIN_SLIDES = 10
 # Placeholder material written by the backup curriculum builder (deep_curriculum_service).
 TEMPLATE_CODE_TITLE = "Production Implementation Blueprint"
@@ -250,6 +250,35 @@ def day_focus(bullets, part, parts):
     return [bullets[(start + i) % len(bullets)] for i in range(min(size, len(bullets)))]
 
 
+def plan_lectures(content_topics, total_days):
+    """[(topic, lecture title)] for each day: every day is a different lecture. The lectures are the
+    topics' study points in order; when there are more points than days, they are picked evenly so
+    every topic is still taught. With fewer points than days, the last days review the topics."""
+    pairs = [(t, str(b)) for t in content_topics for b in t.get('bullets') or []]
+    if not pairs:
+        pairs = [(t, t['title']) for t in content_topics]
+    if len(pairs) >= total_days:
+        return [pairs[(i * len(pairs)) // total_days] for i in range(total_days)]
+    extra = [(t, f"Review and practice: {t['title']}") for t in content_topics]
+    out = pairs + extra
+    while len(out) < total_days:
+        out += [(t, f"Project work: {t['title']}") for t in content_topics]
+    return out[:total_days]
+
+
+def _cover_points(focus, lecture):
+    """The cover's "Today we learn" chips: short, without repeating the lecture's name."""
+    if focus == lecture_aspects(lecture):
+        return ["The idea", "How it works", "In practice"]
+    return list(focus[:3])
+
+
+def lecture_aspects(lecture):
+    """The three parts every lecture teaches about its subject (Gemini later gives each part a
+    specific heading and content)."""
+    return [f"Understanding {lecture}", f"{lecture}: how it works", f"{lecture} in practice"]
+
+
 def _options(correct, wrong, seed):
     """Four options with the correct one at a position that varies by day."""
     wrong = [w for w in wrong if w != correct][:3]
@@ -350,7 +379,12 @@ def lesson_context(lesson):
                   (gen.content_topics if gen is not None else None) or [])
 
     topic_name = lesson_topic_name(lesson.title)
-    topic = next((t for t in topics if str(t.get('title', '')).strip().lower() == topic_name.lower()), None)
+    # The larger topic this lecture belongs to ("Topic: ..." in the lesson text).
+    named = re.search(r'Topic:\s*([^<\n]+)', lesson.content or '')
+    main_name = html.unescape(named.group(1)).strip() if named else topic_name
+    topic = next((t for t in topics if str(t.get('title', '')).strip().lower() == main_name.lower()), None)
+    if topic is None:
+        topic = next((t for t in topics if str(t.get('title', '')).strip().lower() == topic_name.lower()), None)
     if topic is None:
         topic = next((t for t in topics if str(t.get('title', '')).strip().lower() in topic_name.lower()
                       and t.get('title')), None)
@@ -364,6 +398,7 @@ def lesson_context(lesson):
             next_topic = topics[idx + 1].get('title')
 
     return {
+        'main_topic': (topic or {}).get('title') or topic_name,
         'course': course,
         'course_title': course_title,
         'level': level_name,
@@ -472,9 +507,15 @@ def apply_teaching_content(pdata, answer, ctx=None):
     changed = []
     point_slides = [s for s in pdata.get('slides_list', []) if s.get('point')]
     for slide, content in zip(point_slides, answer['points']):
+        if str(content.get('heading') or '').strip():
+            slide['title'] = str(content['heading']).strip()[:90]  # a specific heading for this part
         _set_point_teaching(slide, content)
         slide['narration'] = slide['teacher_narration'] = slide['speaker_notes']
         changed.append(slide.get('slide_number'))
+    cover = next((s for s in pdata.get('slides_list', []) if s.get('type') == 'cover'), None)
+    if cover and point_slides:
+        cover['key_points'] = [s['title'] for s in point_slides][:4]  # "Today we learn": the real headings
+        changed.append(cover.get('slide_number'))
     case = answer.get('case')
     if case:
         for slide in pdata.get('slides_list', []):
@@ -509,7 +550,7 @@ def build_topic_deck(lesson, base_data=None):
         'title': topic,
         'course_name': course_title,
         'subtitle': f"{profile['university']} ({profile['country']}) benchmark • {profile['overview_focus']}",
-        'key_points': focus[:3],
+        'key_points': _cover_points(focus, topic),
     })
 
     slides.append({
@@ -523,6 +564,19 @@ def build_topic_deck(lesson, base_data=None):
             f"Complete the Day {day} assignment and quiz on {topic}"],
     })
 
+    # First lecture of the tier: the practical tools of the subject.
+    from .subject_tools import subject_tools
+    tools = subject_tools(course_title, ctx['level']) if day == 1 else []
+    if tools:
+        slides.append({
+            'type': 'tools',
+            'badge': "TOOLS FOR PRACTICALS",
+            'title': f"Tools you will use in {course_title}",
+            'tools': tools,
+            'key_points': [f"{t['name']}: {t['use']} ({t['price']})" for t in tools],
+            'image_query': tools[0]['name'],
+        })
+
     from .teaching_content import fallback_point_content
     for idx, point in enumerate(focus, start=1):
         slide = {
@@ -535,14 +589,15 @@ def build_topic_deck(lesson, base_data=None):
         _set_point_teaching(slide, fallback_point_content(point, idx - 1, ctx))
         slides.append(slide)
 
-    others = [p for p in ctx['topic_points'] if p not in focus]
+    today = [topic] if ctx['main_topic'] != topic else list(focus)
+    others = [p for p in ctx['topic_points'] if p not in today and p not in focus]
     if others:
         slides.append({
             'type': 'academic',
             'badge': "TOPIC MAP",
-            'title': f"The whole topic: {topic}",
-            'key_points': [f"Today: {p}" for p in focus] + [f"Also in this topic: {p}" for p in others],
-            'today_points': list(focus),
+            'title': f"Where today's lecture fits: {ctx['main_topic']}",
+            'key_points': [f"Today: {p}" for p in today] + [f"Also in this topic: {p}" for p in others],
+            'today_points': today,
             'other_points': list(others),
             'speaker_notes': (f"Here is the whole topic of {topic}. Today we focus on {'; '.join(focus)}. "
                               f"The other points are covered in the other lessons of this topic."),
@@ -768,9 +823,16 @@ def lecture_segments(slide, ctx):
         for i, p in enumerate(slide.get('learning_objectives') or []):
             say(f'obj-{i}', f"Objective {_nth(i)}: {p}")
         say('rule', f"And our rule of thumb for today: {slide.get('teacher_core_rule')}")
+    elif kind == 'tools':
+        say('title', f"Before we start, let's meet the tools we will use in the practicals of {ctx['course_title']}")
+        for i, tool in enumerate(slide.get('tools') or []):
+            price = {'Free': 'It is free', 'Free plan': 'It has a free plan',
+                     'Paid': 'It is a paid tool'}.get(tool.get('price'), '')
+            say(f'tool-{i}', f"{tool['name']}: {tool['use']}. {price}")
+        say('title', "Install them step by step; we will use them throughout this course")
     elif kind == 'academic' and slide.get('teaching'):
         t = slide['teaching']
-        say('title', f"Let's look at {slide['point']}")
+        say('title', f"Let's look at {slide.get('title') or slide['point']}")
         say('explanation', t['explanation'])
         for i, idea in enumerate(t.get('key_ideas') or []):
             say(f'idea-{i}', f"{'Note this down' if i == 0 else 'Also note'}: {idea}")
@@ -781,7 +843,7 @@ def lecture_segments(slide, ctx):
         say('watch', f"Be careful: {slide.get('watch_out')}" if slide.get('watch_out') else '')
         say('takeaway', f"Remember: {t['takeaway']}")
     elif kind == 'academic' and (slide.get('today_points') or slide.get('other_points')):
-        say('title', f"Here is the whole topic of {ctx['topic']}")
+        say('title', f"Today's lecture is part of a bigger topic: {ctx.get('main_topic') or ctx['topic']}")
         for i, p in enumerate(slide.get('today_points') or []):
             say(f'today-{i}', f"Today we covered {p}")
         if slide.get('other_points'):

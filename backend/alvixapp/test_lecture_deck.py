@@ -68,12 +68,28 @@ class LessonPlanTests(TestCase):
             for wrong in (o for i, o in enumerate(first['options']) if i != first['correct_answer']):
                 self.assertNotIn(wrong, lesson.content)
 
-    def test_days_sharing_a_topic_have_different_points(self):
-        course = make_course('Data Analytics')
-        day1, day2 = canonical(course, day=1), canonical(course, day=2)
-        self.assertEqual(lesson_topic_name(day1.title), lesson_topic_name(day2.title))
-        self.assertIn('Part 1 of', day1.title)
-        self.assertNotEqual(day1.content, day2.content)
+    def test_every_lecture_is_a_different_subject(self):
+        for title in ('Data Analytics', 'Mobile Application Development', 'Python Programming', 'Cooking Basics'):
+            course = make_course(title)
+            for level in CourseLevel.objects.filter(parent_course=course):
+                lessons = DailyLesson.objects.filter(course_level=level, generated_course__isnull=True)
+                titles = [lesson_topic_name(l.title) for l in lessons]
+                self.assertEqual(len(titles), 12, (title, level.level))
+                self.assertEqual(len(set(titles)), len(titles), (title, level.level, titles))
+                self.assertFalse(any('Part ' in t for t in titles))
+                topics = {t['title'] for t in level.content_topics}
+                for lesson in lessons:  # each lecture still names the larger topic it belongs to
+                    self.assertTrue(any(f"Topic: {t}" in lesson.content for t in topics), lesson.title)
+
+    def test_lecture_slides_are_about_that_lecture(self):
+        course = make_course('Mobile Application Development')
+        decks = [build_topic_deck(canonical(course, level='Intermediate', day=d)) for d in (1, 2, 3)]
+        covers = [d['slides_list'][0]['title'] for d in decks]
+        self.assertEqual(len(set(covers)), 3, covers)
+        for deck in decks:
+            points = [s for s in deck['slides_list'] if s.get('point')]
+            self.assertEqual(len(points), 3)
+            self.assertTrue(all(deck['slides_list'][0]['title'].lower()[:10] in p['point'].lower() for p in points))
 
 
 class DeckContentTests(TestCase):
@@ -89,8 +105,10 @@ class DeckContentTests(TestCase):
             self.assertEqual(slides[0]['type'], 'cover')
             self.assertEqual(slides[0]['title'], lesson_topic_name(lesson.title))
             titles = [s['title'] for s in slides]
-            for point in slides[0]['key_points']:  # the day's points
-                self.assertIn(point, titles, (title, point))
+            lecture = slides[0]['title']  # every key-point slide is about this lecture
+            points = [x for x in slides if x.get('point')]
+            self.assertTrue(points, title)
+            self.assertTrue(all(lecture in x['point'] for x in points), (title, lecture))
             self.assertTrue(any(s['type'] == 'quiz' for s in slides), title)
             self.assertEqual([s['slide_number'] for s in slides], list(range(1, len(slides) + 1)))
             if title != 'Data Structures & Algorithms':
@@ -558,7 +576,10 @@ class WebImageTests(TestCase):
         self.assertEqual(len(urls), len(set(urls)))  # no picture twice in a lesson
         self.assertIn('CC BY-SA 3.0', points[0]['image_credit'])
         self.assertTrue(lesson.presentation_data['images_searched'])
-        self.assertIn('mobile app', calls[0][1]['gsrsearch'])
+        searched = [c[1]['gsrsearch'] for c in calls]
+        self.assertTrue(any('mobile app' in q for q in searched), searched)
+        tools = next(s for s in slides if s['type'] == 'tools')  # day 1: the practical tools
+        self.assertIn('Android', tools['image_url'] + " ".join(t['name'] for t in tools['tools']))
 
     def test_no_picture_found_keeps_the_illustration(self):
         from .teaching_content import enrich_lesson_deck
@@ -696,3 +717,105 @@ class TeachingPowerPointLayoutTests(TestCase):
         for slide in list(prs.slides)[:-1]:
             body = " ".join(sh.text_frame.text for sh in slide.shapes if sh.has_text_frame)
             self.assertNotIn('Ugaya40', body)
+
+
+class ToolsAndLectureScriptTests(TestCase):
+    def test_first_lecture_of_every_tier_lists_the_practical_tools(self):
+        course = make_course('Graphical designing')
+        for level in ('Beginner', 'Intermediate', 'Advanced'):
+            day1 = build_topic_deck(canonical(course, level=level, day=1))['slides_list']
+            tools = [s for s in day1 if s['type'] == 'tools']
+            self.assertEqual(len(tools), 1, level)
+            self.assertTrue(all(t['name'] and t['use'] and t['price'] for t in tools[0]['tools']))
+            self.assertIn('tool-0', [p['target'] for p in tools[0]['narration_segments']])
+        names = {t['name'] for t in build_topic_deck(canonical(course, level='Beginner'))['slides_list'][2]['tools']}
+        self.assertIn('Canva', names)
+        day2 = build_topic_deck(canonical(course, day=2))['slides_list']
+        self.assertFalse([s for s in day2 if s['type'] == 'tools'])
+
+    def test_ai_script_gives_about_two_minutes_per_slide_and_keeps_pen_targets(self):
+        from . import teaching_content
+        lesson = canonical(make_course('Data Analytics'))
+        with no_gemini():
+            lesson.presentation_data = build_topic_deck(lesson)
+            lesson.save()
+        slides = lesson.presentation_data['slides_list']
+
+        def fake_batch(api_key, ctx, batch):
+            words = " ".join(['explanation'] * 70)
+            data = {'slides': [{'slide_number': s['slide_number'],
+                                'parts': [{'target': seg['target'], 'text': f"{seg['text']} {words}"}
+                                          for seg in s['narration_segments']]} for s in batch]}
+            return teaching_content._valid_script(data, batch)
+        with patch('alvixapp.ai_helpers.get_gemini_api_key', return_value='k'), \
+                patch('alvixapp.teaching_content.ai_teaching_content', return_value=None), \
+                patch('alvixapp.teaching_content._script_batch', side_effect=fake_batch):
+            self.assertTrue(teaching_content.enrich_lesson_deck(lesson.pk))
+        lesson.refresh_from_db()
+        for slide in lesson.presentation_data['slides_list']:
+            self.assertGreaterEqual(len(slide['narration'].split()), teaching_content.SCRIPT_MIN_WORDS, slide['title'])
+            self.assertEqual(slide['narration'], " ".join(p['text'] for p in slide['narration_segments']))
+            self.assertEqual(slide.get('script_source'), 'ai')
+        self.assertEqual(len(lesson.presentation_data['slides_list']), len(slides))
+
+    def test_short_or_mismatched_scripts_are_rejected(self):
+        from .teaching_content import _valid_script
+        batch = [{'slide_number': 1, 'narration_segments': [{'target': 'title', 'text': 'x'}]}]
+        self.assertEqual(_valid_script({'slides': [{'slide_number': 1, 'parts': [
+            {'target': 'title', 'text': 'too short'}]}]}, batch), {})
+        self.assertEqual(_valid_script({'slides': [{'slide_number': 1, 'parts': [
+            {'target': 'unknown', 'text': 'word ' * 300}]}]}, batch), {})
+        ok = _valid_script({'slides': [{'slide_number': 1, 'parts': [
+            {'target': 'title', 'text': 'word ' * 300}]}]}, batch)
+        self.assertIn(1, ok)
+
+    def test_tier_plans_are_fetched_in_parallel_when_ai_is_on(self):
+        import threading
+        from . import course_tier_service
+        from .ai_services import get_curated_level_content_and_plan
+        seen = set()
+        all_three_running = threading.Barrier(3, timeout=10)  # passes only if the tiers run at once
+
+        def fake_plan(admin_course, level_name, benchmark_name, course_type, use_ai=True, **kw):
+            seen.add(threading.current_thread().name)
+            all_three_running.wait()
+            topics, plan = get_curated_level_content_and_plan(admin_course.title, level_name, course_type)
+            return topics, plan, '', 'fake', ''
+        course = AdminCourse.objects.create(title='Data Analytics', description='d')
+        with patch('alvixapp.course_tier_service._gemini_key', return_value='k'), \
+                patch('alvixapp.ai_services.generate_level_content_and_plan_with_ai', side_effect=fake_plan):
+            plans = course_tier_service._prefetch_tier_plans(course, 'Mixed')
+        self.assertEqual(set(plans), {'Beginner', 'Intermediate', 'Advanced'})
+        self.assertGreater(len(seen), 1)  # several worker threads, not one after another
+
+
+class DeployRepairTests(TestCase):
+    def test_old_three_part_lectures_become_twelve_distinct_lectures(self):
+        from io import StringIO
+        from django.core.management import call_command
+        course = make_course('Mobile Application Development')
+        level = CourseLevel.objects.get(parent_course=course, level='Intermediate')
+        # Old live data: three days per topic ("Part 1 of 3") and built by older rules.
+        for lesson in DailyLesson.objects.filter(course_level=level, generated_course__isnull=True):
+            lesson.title = f"Day {lesson.day_number}: App Architecture: MVVM & State Management - Part 1 of 3"
+            lesson.save()
+        CourseLevel.objects.filter(pk=level.pk).update(curriculum_version=1)
+        student = User.objects.create_user('learner', password='x')
+        with no_gemini():
+            enrolment = fetch_and_enroll_student_in_level(student, level)
+        day1 = DailyLesson.objects.get(generated_course=enrolment, day_number=1)
+        day1.is_completed, day1.watch_time_seconds = True, 120
+        day1.save()
+
+        with no_gemini():
+            call_command('rebuild_tier_content', '--stale-only', '--no-ai', stdout=StringIO())
+
+        titles = list(DailyLesson.objects.filter(course_level=level, generated_course__isnull=True)
+                      .order_by('day_number').values_list('title', flat=True))
+        self.assertEqual(len(set(titles)), 12, titles)
+        mine = list(DailyLesson.objects.filter(generated_course=enrolment).order_by('day_number')
+                    .values_list('title', flat=True))
+        self.assertEqual(mine, titles)  # the student's course matches the admin's
+        day1.refresh_from_db()
+        self.assertTrue(day1.is_completed)
+        self.assertEqual(day1.watch_time_seconds, 120)

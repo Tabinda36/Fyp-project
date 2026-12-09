@@ -22,7 +22,7 @@ from .ppt_generator import enrich_lecture_with_narrations
 
 # Bump when the rules that build tier content change: tiers built by an older version are rebuilt
 # (see `rebuild_tier_content --stale-only`, run in the background on every deploy).
-CURRICULUM_VERSION = 1
+CURRICULUM_VERSION = 2
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +84,69 @@ TIER_CONFIGS = [
 ]
 
 
+def write_level_plan(course_level, lesson_plan, force=False):
+    """Writes a lesson plan onto a tier's admin lessons in a few bulk queries (not several per
+    day: on the production database every query is a network round trip). Creates missing days,
+    updates changed ones (their slides are rebuilt on the next view), removes duplicates and the
+    days beyond the plan. Students' copies are untouched here (see the sync)."""
+    from .lecture_deck import forget_deck
+    existing = {}
+    duplicates = []
+    for lesson in DailyLesson.objects.filter(course_level=course_level, generated_course__isnull=True
+                                             ).select_related('task').order_by('day_number', 'id'):
+        if lesson.day_number in existing:
+            duplicates.append(lesson.id)
+        else:
+            existing[lesson.day_number] = lesson
+    if force:
+        duplicates += [lesson.id for lesson in existing.values()]
+        existing = {}
+    if duplicates:
+        DailyLesson.objects.filter(id__in=duplicates).delete()
+
+    new_lessons, changed, stale = [], [], []
+    for day, info in enumerate(lesson_plan, start=1):
+        title, content = info['title'], info['content'].strip()
+        lesson = existing.get(day)
+        if lesson is None:
+            new_lessons.append(DailyLesson(course_level=course_level, day_number=day, title=title, content=content,
+                                           is_unlocked=True, is_completed=False))
+        elif (lesson.title, lesson.content) != (title, content):
+            lesson.title, lesson.content = title, content
+            changed.append(lesson)
+            stale.append(lesson)
+    if new_lessons:
+        DailyLesson.objects.bulk_create(new_lessons)
+    if changed:
+        DailyLesson.objects.bulk_update(changed, ['title', 'content'])
+    for lesson in stale:
+        forget_deck(lesson)  # the slides were built from the old text
+
+    by_day = {lesson.day_number: lesson for lesson in list(existing.values()) + new_lessons}
+    task_updates, task_creates = [], []
+    for day, info in enumerate(lesson_plan, start=1):
+        lesson = by_day[day]
+        values = {'assignment_question': info['assignment'], 'assignment_data': info.get('assignment_data') or {},
+                  'quiz_data': info['quiz']}
+        task = None
+        try:
+            task = lesson.task
+        except LessonTask.DoesNotExist:
+            pass
+        if task is None:
+            task_creates.append(LessonTask(lesson=lesson, **values))
+        elif any(getattr(task, k) != v for k, v in values.items()):
+            for k, v in values.items():
+                setattr(task, k, v)
+            task_updates.append(task)
+    if task_creates:
+        LessonTask.objects.bulk_create(task_creates)
+    if task_updates:
+        LessonTask.objects.bulk_update(task_updates, ['assignment_question', 'assignment_data', 'quiz_data'])
+    DailyLesson.objects.filter(course_level=course_level, generated_course__isnull=True,
+                               day_number__gt=len(lesson_plan)).delete()
+
+
 def create_course_tiers_and_curriculum(admin_course, force=False, use_ai=False):
     """
     Ensures that for a given AdminCourse, all 3 distinct Tier records
@@ -103,6 +166,10 @@ def create_course_tiers_and_curriculum(admin_course, force=False, use_ai=False):
         'Mixed': 12,
     })
     total_days = durations.get(norm_type, 12)
+
+    # The three tiers' AI plans are independent: ask for them at the same time (one Gemini call
+    # each), so creating a course takes about as long as one tier instead of three.
+    prefetched = _prefetch_tier_plans(admin_course, norm_type) if use_ai else {}
 
     for config in TIER_CONFIGS:
         level_name = config['level']
@@ -137,7 +204,7 @@ def create_course_tiers_and_curriculum(admin_course, force=False, use_ai=False):
 
         # Generate course level content topics and distributed lesson plan
         from .ai_services import generate_level_content_and_plan_with_ai
-        content_topics, lesson_plan, _, _, _ = generate_level_content_and_plan_with_ai(
+        content_topics, lesson_plan, _, _, _ = prefetched.get(level_name) or generate_level_content_and_plan_with_ai(
             admin_course=admin_course,
             level_name=level_name,
             benchmark_name=benchmark_name,
@@ -154,58 +221,8 @@ def create_course_tiers_and_curriculum(admin_course, force=False, use_ai=False):
         level_obj.duration = duration_desc
         level_obj.save()
 
-        # Ensure exact canonical DailyLessons for this level (Day 1 to total_days)
-        for day_idx, day_info in enumerate(lesson_plan, start=1):
-            clean_title = day_info['title']
-            content_html = day_info['content']
-            assignment_prompt = day_info['assignment']
-            assignment_data = day_info.get('assignment_data', {})
-            quiz_data = day_info['quiz']
-
-            # Find existing lesson for this day_number and deduplicate if multiple exist
-            existing_for_day = DailyLesson.objects.filter(
-                course_level=level_obj,
-                day_number=day_idx,
-                generated_course__isnull=True
-            ).order_by('id')
-
-            if existing_for_day.count() > 1:
-                lesson = existing_for_day.first()
-                for extra in existing_for_day[1:]:
-                    extra.delete()
-            elif existing_for_day.count() == 1:
-                lesson = existing_for_day.first()
-            else:
-                lesson = None
-
-            if not lesson or force:
-                if force and lesson:
-                    lesson.delete()
-                lesson = DailyLesson.objects.create(
-                    course_level=level_obj,
-                    day_number=day_idx,
-                    title=clean_title,
-                    content=content_html.strip(),
-                    is_unlocked=True,  # every day of the plan is open (owner request)
-                    is_completed=False,
-                )
-            elif lesson.title != clean_title or lesson.content != content_html.strip():
-                lesson.title = clean_title
-                lesson.content = content_html.strip()
-                lesson.save(update_fields=['title', 'content'])
-                # The slides were built from the old text: rebuild them on the next view.
-                from .lecture_deck import forget_deck
-                forget_deck(lesson)
-
-            # Exactly one assignment and one quiz per day
-            LessonTask.objects.update_or_create(
-                lesson=lesson,
-                defaults={
-                    'assignment_question': assignment_prompt,
-                    'assignment_data': assignment_data,
-                    'quiz_data': quiz_data
-                }
-            )
+        # Exactly one admin (canonical) lesson, assignment and quiz per day of the plan.
+        write_level_plan(level_obj, lesson_plan, force=force)
 
         # Clean up any canonical lessons beyond total_days
         DailyLesson.objects.filter(
@@ -230,6 +247,30 @@ def create_course_tiers_and_curriculum(admin_course, force=False, use_ai=False):
     return created_levels
 
 
+def _prefetch_tier_plans(admin_course, norm_type):
+    """{level: result of generate_level_content_and_plan_with_ai} for all tiers, fetched in
+    parallel. Empty when there is no Gemini key (the built-in plan is instant) or in tests."""
+    from concurrent.futures import ThreadPoolExecutor
+    from django.db import close_old_connections
+    from .ai_services import generate_level_content_and_plan_with_ai
+    if not _gemini_key():
+        return {}
+
+    def plan(config):
+        try:
+            return config['level'], generate_level_content_and_plan_with_ai(
+                admin_course=admin_course, level_name=config['level'], benchmark_name=config['benchmark'],
+                course_type=norm_type, use_ai=True)
+        except Exception as exc:
+            logger.warning(f"AI plan for {config['level']} failed: {exc}")
+            return config['level'], None
+        finally:
+            close_old_connections()
+
+    with ThreadPoolExecutor(max_workers=len(TIER_CONFIGS)) as pool:
+        return {level: result for level, result in pool.map(plan, TIER_CONFIGS) if result}
+
+
 def _gemini_key():
     from .ai_helpers import get_gemini_api_key
     return get_gemini_api_key()
@@ -247,7 +288,9 @@ def rebuild_level(course_level, use_ai=True, prepare_slides='background'):
         admin_course, course_level.level, course_level.benchmark, admin_course.course_type or 'Mixed',
         use_ai=use_ai)
     _apply_plan(course_level, topics, plan)
-    generate_deep_university_curriculum(course_level, force=True, use_ai=use_ai)
+    # Modules and curriculum slides come from the tier's topics (instant); a second Gemini call
+    # here only made the admin wait longer.
+    generate_deep_university_curriculum(course_level, force=True, use_ai=False)
     course_level.curriculum_version = CURRICULUM_VERSION
     course_level.save(update_fields=['curriculum_version'])
     sync_level_students(course_level)
@@ -262,24 +305,9 @@ def rebuild_level(course_level, use_ai=True, prepare_slides='background'):
 
 def _apply_plan(course_level, topics, plan):
     """Writes a lesson plan onto the tier's admin lessons (creating or dropping days to match)."""
-    from .lecture_deck import forget_deck
     course_level.content_topics = topics
     course_level.save(update_fields=['content_topics'])
-    for day, info in enumerate(plan, start=1):
-        lesson = DailyLesson.objects.filter(course_level=course_level, day_number=day,
-                                            generated_course__isnull=True).order_by('id').first()
-        if lesson is None:
-            lesson = DailyLesson.objects.create(course_level=course_level, day_number=day, title=info['title'],
-                                                content=info['content'], is_unlocked=True)
-        elif (lesson.title, lesson.content) != (info['title'], info['content']):
-            lesson.title, lesson.content = info['title'], info['content']
-            lesson.save(update_fields=['title', 'content'])
-            forget_deck(lesson)
-        LessonTask.objects.update_or_create(lesson=lesson, defaults={
-            'assignment_question': info['assignment'], 'assignment_data': info.get('assignment_data') or {},
-            'quiz_data': info['quiz']})
-    DailyLesson.objects.filter(course_level=course_level, generated_course__isnull=True,
-                               day_number__gt=len(plan)).delete()
+    write_level_plan(course_level, plan)
 
 
 def stale_levels():

@@ -425,6 +425,33 @@ def _summary(prs, layout, s, day, topic):
     return slide
 
 
+def _tools(prs, layout, s, day, topic):
+    slide = prs.slides.add_slide(layout)
+    header(slide, s.get('badge'), s.get('title'))
+    footer(slide, day, topic)
+    tools = s.get('tools') or []
+    has_pic = bool(s.get('image_url'))
+    area_w = 8.6 if has_pic else RIGHT - LEFT
+    col = (area_w - 0.25) / 2
+    rows = max(1, math.ceil(len(tools) / 2))
+    row_h = min(2.4, (BOTTOM - TOP - 0.2 * (rows - 1)) / rows)
+    price_colour = {'Free': (MINT, GREEN), 'Free plan': (RGBColor(224, 242, 254), RGBColor(7, 89, 133)),
+                    'Paid': (CREAM, DARK_GOLD)}
+    for i, tool in enumerate(tools):
+        x = LEFT + (i % 2) * (col + 0.25)
+        y = TOP + (i // 2) * (row_h + 0.2)
+        _box(slide, x, y, col, row_h, fill=WHITE, line=LINE)
+        _box(slide, x, y, 0.08, row_h, fill=GREEN if i % 2 == 0 else GOLD, radius=0, shape=MSO_SHAPE.RECTANGLE)
+        fill, colour = price_colour.get(tool.get('price'), (LIGHT, GREY))
+        _box(slide, x + col - 1.3, y + 0.18, 1.1, 0.34, fill=fill, radius=0.4)
+        _text(slide, x + col - 1.25, y + 0.22, 1.0, [(tool.get('price', ''), 10, colour, True)])
+        _text(slide, x + 0.3, y + 0.18, col - 1.7, [(tool.get('name', ''), 17, GREEN, True)])
+        _text(slide, x + 0.3, y + 0.72, col - 0.5, [(tool.get('use', ''), 14, INK, False)])
+    if has_pic:
+        picture(slide, s['image_url'], LEFT + area_w + 0.3, TOP, RIGHT - LEFT - area_w - 0.3, 3.4)
+    return slide
+
+
 def _generic(prs, layout, s, day, topic):
     slide = prs.slides.add_slide(layout)
     header(slide, s.get('badge'), s.get('title'))
@@ -439,6 +466,8 @@ def render_teaching_slide(prs, layout, s, day, topic):
         return _cover(prs, layout, s, day, topic)
     if kind == 'overview':
         return _overview(prs, layout, s, day, topic)
+    if kind == 'tools':
+        return _tools(prs, layout, s, day, topic)
     if s.get('teaching'):
         return _point(prs, layout, s, day, topic)
     if s.get('today_points') or s.get('other_points'):

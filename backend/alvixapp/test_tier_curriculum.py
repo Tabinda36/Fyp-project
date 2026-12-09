@@ -144,7 +144,7 @@ class RebuildTierContentCommandTests(TestCase):
         self.assertFalse(set(topics) & CS_TITLES)
 
         canonical = DailyLesson.objects.get(course_level=self.level, generated_course__isnull=True, day_number=1)
-        self.assertIn('Elements & Principles of Design', canonical.title)
+        self.assertIn('Topic: Elements & Principles of Design', canonical.content)
         modules = list(CourseModule.objects.filter(course_level=self.level).values_list('title', flat=True))
         self.assertTrue(modules and all('Memory' not in m for m in modules), modules)
 

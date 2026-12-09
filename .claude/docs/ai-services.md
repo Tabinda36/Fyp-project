@@ -78,3 +78,13 @@ All modules are in `alvixapp/`. SDK: `google-genai` (`genai.Client(api_key=...).
 - A web picture is accepted only when its title shares a meaningful word, or word stem, with the slide's point or Gemini's search phrase (`key_terms`, `is_relevant`). Generic subject words such as "mobile", "app" or "view" don't count, and the subject is never searched on its own. If nothing relevant is found, the slide keeps its drawn illustration. `IMAGES_VERSION` (now 2) triggers a fresh search for decks searched under older rules: `reset_web_images` puts the drawn pictures back first.
 - `TEACHING_SCHEMA` (now 2): AI text written in an older format, without key ideas or "why it matters", is generated again.
 - `ppt_teaching.py` holds the PowerPoint layouts for topic decks, one per slide type. Boxes are sized to their text (`text_height`), sparse slides fill the page, and empty cards are never drawn. Web picture credits go on a final "Image credits" slide, not on the slide face. In the player, the credit appears as the picture's hover tooltip.
+
+## Lectures, tools, 2-minute script and speed
+- **Lectures:** every day is its own lecture (`lecture_deck.plan_lectures`). The topics' study points become the 12 lectures, picked evenly when there are more points than days. A day title is `Day N: <lecture>`, and its text keeps `Topic: <topic>` for the topic it belongs to. Each lecture has three parts (`lecture_aspects`), and Gemini gives each part a specific `heading`, 3–4 key ideas and its content. `CURRICULUM_VERSION` is 2, so on deploy, tiers built with the old "Part 1 of 3" days are rebuilt.
+- **Tools slide:** day 1 of every tier gets a "Tools you will use" slide from `subject_tools.SUBJECT_TOOLS`. The lists are curated per subject and tier, and each tool shows a price label: Free, Free plan or Paid.
+- **Lecture script:** `teaching_content.ai_lecture_script` asks Gemini to expand each slide's narration parts, keeping their pen targets, to about 280–340 words, roughly two minutes. Slides are sent in parallel batches of 6. An answer is used only if it keeps the targets and has at least 220 words (`SCRIPT_MIN_WORDS`). It runs last in `enrich_lesson_deck`, after the text and pictures, and `script_version` records that it ran. Without a Gemini key, slides keep the shorter built-in narration.
+- **Speed:**
+  - Creating a course fetches the three tiers' AI plans in parallel (`_prefetch_tier_plans`).
+  - `write_level_plan` and the curriculum builder use bulk queries: about 134 queries for a whole course instead of 524.
+  - Tier rebuilds build modules without a second Gemini call.
+  - Background slide preparation handles day 1 of every tier first, 4 lessons at a time on PostgreSQL and one at a time on SQLite.

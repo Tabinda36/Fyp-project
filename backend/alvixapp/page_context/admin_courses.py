@@ -215,7 +215,7 @@ def prepare_level_detail(course_level, force_regen):
         return regenerate_level_curriculum(course_level)
     if not has_deep_content:
         from ..deep_curriculum_service import generate_deep_university_curriculum
-        generate_deep_university_curriculum(course_level, force=False, use_ai=True)
+        generate_deep_university_curriculum(course_level, force=False, use_ai=False)
     return None
 
 
