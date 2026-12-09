@@ -350,7 +350,7 @@ def enrich_deck_with_ai(lesson_id):
     answer = ai_teaching_content(ctx, [s['point'] for s in point_slides])
     if not answer:
         return False
-    changed = apply_teaching_content(pdata, answer)
+    changed = apply_teaching_content(pdata, answer, ctx)
     pdata['teaching_source'] = 'ai'
     DailyLesson.objects.filter(pk=lesson.pk).update(presentation_data=pdata)
     for number in changed:  # their narration changed: drop the old audio

@@ -791,6 +791,8 @@ def _collect_slides(lesson):
 
 
 def _pick_narration(s, explanation):
+    if s.get('narration_segments') and s.get('narration'):
+        return s['narration']  # follows the slide part by part (Inara's pen uses the parts)
     for cand in (s.get('narration'), s.get('teacher_narration'), s.get('speaker_notes')):
         if cand and _word_count(cand) >= MIN_NARRATION_WORDS:
             return clean_text_for_tts(cand)

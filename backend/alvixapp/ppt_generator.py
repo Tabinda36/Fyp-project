@@ -1657,11 +1657,8 @@ def _without_repeated_lesson_title(narration, opener_topic, lesson_title, lesson
 
 def _plain_lecture(lesson, course_title, lesson_topic):
     """Slides and speech built only from this lesson's own topic and points (no software wording)."""
-    from .lecture_deck import build_topic_deck, plain_narration
-    data = build_topic_deck(lesson)
-    for slide in data["slides_list"]:
-        slide["narration"] = slide["teacher_narration"] = plain_narration(slide, course_title)
-        slide["narration_version"] = NARRATION_VERSION
+    from .lecture_deck import build_topic_deck
+    data = build_topic_deck(lesson)  # its narration already follows each slide
     data.update({"total_slides": len(data["slides_list"]), "source": "plain",
                  "narration_version": NARRATION_VERSION})
     return data
@@ -1674,6 +1671,11 @@ def enrich_lecture_with_narrations(data, lesson):
     Strictly satisfies the minimum 30-minute lecture requirement (totaling 5,000-9,000+ words = 35-65 minutes)
     with granular explanations of every concept, architecture layer, code blueprint, case study, and assessment.
     """
+    # Decks built from the lesson's topic already carry a narration that follows each slide (and
+    # drives Inara's whiteboard pen): never replace it with the generic templates below.
+    if isinstance(data, dict) and data.get('narration_source') == 'slides':
+        return data
+
     course_title = "Professional Software Engineering"
     if lesson.generated_course and lesson.generated_course.admin_course:
         course_title = lesson.generated_course.admin_course.title
@@ -2096,7 +2098,7 @@ def get_or_generate_lesson_lecture(lesson, ensure_audio=True):
         slides_count = len(lesson.presentation_data.get("slides_list", []))
         if slides_count >= 10:
             total_words = sum(len(s.get('narration', '').split()) for s in lesson.presentation_data.get('slides_list', []))
-            if total_words >= 4200:
+            if total_words >= 4200 or lesson.presentation_data.get('narration_source') == 'slides':
                 return ensure_lesson_audios(lesson, lesson.presentation_data) if ensure_audio else lesson.presentation_data
             enriched = enrich_lecture_with_narrations(lesson.presentation_data, lesson)
             try:

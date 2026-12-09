@@ -419,3 +419,58 @@ class TeacherPowerPointTests(TestCase):
         for svg in glob.glob(os.path.join(folder, '*.svg')):
             name = os.path.basename(svg)[:-4]
             self.assertTrue(os.path.exists(os.path.join(folder, 'png', name + '.png')), name)
+
+
+class SlideNarrationTests(TestCase):
+    """Inara's lecture follows each slide part by part, and each part names what the pen marks."""
+
+    def test_narration_is_built_from_each_slide(self):
+        deck = build_topic_deck(canonical(make_course('Graphical designing')))
+        for slide in deck['slides_list']:
+            segs = slide['narration_segments']
+            self.assertTrue(segs, slide['title'])
+            self.assertEqual(slide['narration'], " ".join(s['text'] for s in segs))
+            for seg in segs:
+                self.assertRegex(seg['target'], r'^[a-z0-9-]+$')
+            if slide.get('teaching'):
+                targets = [s['target'] for s in segs]
+                for key in ('title', 'explanation', 'example', 'activity', 'question', 'image'):
+                    self.assertIn(key, targets)
+                self.assertIn(slide['teaching']['example'], slide['narration'])
+            if slide.get('visual_steps'):
+                self.assertIn('step-0', [s['target'] for s in segs])
+
+    def test_programming_lecture_keeps_slide_narration(self):
+        course = make_course('Python Programming')
+        student = User.objects.create_user('learner', password='x')
+        with no_gemini():
+            enrolment = fetch_and_enroll_student_in_level(
+                student, CourseLevel.objects.get(parent_course=course, level='Beginner'))
+        self.client.force_login(student)
+        mine = DailyLesson.objects.get(generated_course=enrolment, day_number=1)
+        with no_gemini():
+            data = self.client.get(f'/api/v1/lessons/{mine.id}/').json()
+        for slide in data['slides_list']:
+            self.assertTrue(slide.get('narration_segments'), slide['title'])
+            self.assertEqual(slide['narration'], " ".join(s['text'] for s in slide['narration_segments']))
+            # None of the old generic template speech.
+            self.assertNotIn('Netflix', slide['narration'])
+            self.assertNotIn('warm welcome to Lecture', slide['narration'])
+
+    def test_ai_text_updates_the_spoken_parts(self):
+        from .teaching_content import enrich_deck_with_ai
+        lesson = canonical(make_course('Data Analytics'))
+        with no_gemini():
+            lesson.presentation_data = build_topic_deck(lesson)
+            lesson.save()
+        points = [s for s in lesson.presentation_data['slides_list'] if s.get('point')]
+        answer = {'points': [{'explanation': f'A clear explanation of {s["point"]} for everybody here.',
+                              'example': 'A cricket scoreboard example', 'activity': 'Count runs', 'question': 'Why?',
+                              'teacher_tip': 'Tip', 'takeaway': 'Remember it'} for s in points], 'case': None}
+        with patch('alvixapp.teaching_content.ai_teaching_content', return_value=answer):
+            self.assertTrue(enrich_deck_with_ai(lesson.pk))
+        lesson.refresh_from_db()
+        first = next(s for s in lesson.presentation_data['slides_list'] if s.get('point'))
+        example = next(s for s in first['narration_segments'] if s['target'] == 'example')
+        self.assertIn('cricket scoreboard', example['text'])
+        self.assertEqual(first['narration'], " ".join(s['text'] for s in first['narration_segments']))

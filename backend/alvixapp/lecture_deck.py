@@ -23,7 +23,7 @@ from .tier_curriculum import course_domain, tier_profile
 
 # Bump when the deck layout or wording changes: saved decks with an older version are rebuilt
 # (decks made from an uploaded PowerPoint never are).
-DECK_VERSION = 4
+DECK_VERSION = 5
 MIN_SLIDES = 10
 # Placeholder material written by the backup curriculum builder (deep_curriculum_service).
 TEMPLATE_CODE_TITLE = "Production Implementation Blueprint"
@@ -464,7 +464,7 @@ def _set_explanation_panel(slide, guide):
     slide['key_takeaway'] = slide.get('teacher_core_rule') or guide['rule']
 
 
-def apply_teaching_content(pdata, answer):
+def apply_teaching_content(pdata, answer, ctx=None):
     """Writes AI teaching content onto a saved deck. Returns the numbers of the slides changed."""
     changed = []
     point_slides = [s for s in pdata.get('slides_list', []) if s.get('point')]
@@ -486,6 +486,9 @@ def apply_teaching_content(pdata, answer):
                 slide['narration'] = slide['teacher_narration'] = " ".join(slide['key_points'])
                 changed.append(slide.get('slide_number'))
                 break
+    if ctx is not None:
+        changed_slides = [s for s in pdata.get('slides_list', []) if s.get('slide_number') in changed]
+        attach_lecture_narration(changed_slides, ctx)
     return changed
 
 
@@ -653,6 +656,7 @@ def build_topic_deck(lesson, base_data=None):
     attach_slide_images(slides, topic, course_title, ctx['course'])
     for number, slide in enumerate(slides, start=1):
         slide['slide_number'] = number
+    attach_lecture_narration(slides, ctx)
 
     data = dict(base_data or {})
     data.update({
@@ -660,6 +664,7 @@ def build_topic_deck(lesson, base_data=None):
         'total_slides_count': len(slides),
         'deck_version': DECK_VERSION,
         'teaching_source': 'built-in',
+        'narration_source': 'slides',
         'lesson_title': lesson.title,
         'course_title': course_title,
     })
@@ -719,3 +724,115 @@ def plain_narration(slide, course_title):
     if kind == 'quiz':
         parts.append("Answer these questions in the quiz after the lecture.")
     return " ".join(p for p in parts if p.strip(' .'))
+
+
+# ---------------------------------------------------------------------------
+# Lecture narration that follows the slide (and drives Inara's whiteboard pen)
+# ---------------------------------------------------------------------------
+
+_NUMBER_WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight']
+
+
+def _nth(i):
+    return _NUMBER_WORDS[i] if i < len(_NUMBER_WORDS) else str(i + 1)
+
+
+def _sentence(text):
+    text = str(text or '').strip()
+    return text if not text or text[-1] in '.!?' else text + '.'
+
+
+def lecture_segments(slide, ctx):
+    """Inara's narration for one slide, split into parts. Each part names the slide element it
+    talks about (`target`), so the player can underline or circle that element while she speaks.
+    Every word comes from what is on the slide."""
+    kind = slide.get('type')
+    segs = []
+
+    def say(target, text):
+        if str(text or '').strip():
+            segs.append({'target': target, 'text': _sentence(text)})
+
+    if kind == 'cover':
+        say('title', f"Welcome to day {ctx['day']} of {ctx['course_title']}. Today's topic is {slide['title']}")
+        say('subtitle', f"This is a {ctx['level']} lesson, taught to the {ctx['profile']['university']} standard, "
+                        f"with a focus on {ctx['profile']['overview_focus']}")
+        for i, p in enumerate(slide.get('key_points') or []):
+            say(f'chip-{i}', f"{'Today we will learn' if i == 0 else 'We will also learn'} {p}")
+        say('image', "Let's begin")
+    elif kind == 'overview':
+        say('briefing', slide.get('teacher_briefing'))
+        for i, p in enumerate(slide.get('learning_objectives') or []):
+            say(f'obj-{i}', f"Objective {_nth(i)}: {p}")
+        say('rule', f"And our rule of thumb for today: {slide.get('teacher_core_rule')}")
+    elif kind == 'academic' and slide.get('teaching'):
+        t = slide['teaching']
+        say('title', f"Let's look at {slide['point']}")
+        say('explanation', t['explanation'])
+        say('example', f"Here is an example. {t['example']}")
+        if slide.get('image_url'):
+            say('image', f"This picture shows the idea: {slide.get('image_alt', '').lower()}")
+        say('activity', f"Now let's try it. {t['activity']}")
+        say('question', f"And a question for you to think about: {t['question']}")
+        say('title', f"Remember: {t['takeaway']}")
+    elif kind == 'academic' and (slide.get('today_points') or slide.get('other_points')):
+        say('title', f"Here is the whole topic of {ctx['topic']}")
+        for i, p in enumerate(slide.get('today_points') or []):
+            say(f'today-{i}', f"Today we covered {p}")
+        if slide.get('other_points'):
+            say('others', "In the other lessons of this topic we will study "
+                          + "; ".join(slide['other_points']))
+    elif slide.get('visual_steps'):
+        say('title', f"How do we work through {ctx['topic']}? Step by step")
+        for i, s in enumerate(slide['visual_steps']):
+            say(f'step-{i}', f"Step {_nth(i)}: {s}")
+        say('rule', f"Remember: {(slide.get('key_invariants') or [''])[0]}")
+    elif kind == 'case_study':
+        say('title', "Let's see this in the real world")
+        say('case-context', f"The situation: {slide.get('company_context')}")
+        say('case-problem', f"The problem: {slide.get('problem_statement')}")
+        say('case-solution', f"What they did: {slide.get('solution_architecture')}")
+        say('case-result', f"The result: {slide.get('key_metric_impact')}")
+    elif kind == 'tips_and_pitfalls':
+        say('title', "Now, common mistakes and good habits")
+        for i, m in enumerate(slide.get('common_mistakes') or []):
+            say(f'mistake-{i}', f"A common mistake: {m}")
+        for i, h in enumerate(slide.get('pro_tips') or []):
+            say(f'habit-{i}', f"A good habit: {h}")
+    elif kind == 'code':
+        say('title', f"Let's read this code: {slide['title']}")
+        say('code', "Go through it line by line")
+        say('notice', " ".join(slide.get('teacher_observations') or []))
+    elif kind == 'assignment':
+        say('title', "Here is your assignment for today")
+        for i, task in enumerate(slide.get('assignment_tasks') or []):
+            say(f'task-{i}', f"Task {_nth(i)}: {task}")
+        say('checks', "Before you submit, check every item on this list")
+        say('next', slide.get('next_day_preview'))
+    elif kind == 'quiz':
+        say('title', "Time for a quick check. Think about each answer before you look")
+        for i, q in enumerate(slide.get('questions') or []):
+            if isinstance(q, dict):
+                say(f'q-{i}', f"Question {_nth(i)}: {q.get('question', '')}")
+    elif kind == 'verification':
+        say('title', "Let's sum up")
+        for i, c in enumerate(slide.get('checklist') or []):
+            say(f'check-{i}', c)
+        say('next', f"{slide.get('next_milestone')}. Well done today")
+    else:
+        say('title', slide.get('title'))
+        for i, p in enumerate(slide.get('key_points') or []):
+            say(f'item-{i}', p)
+    return segs
+
+
+def attach_lecture_narration(slides, ctx):
+    """Sets each slide's narration from its own content (see `lecture_segments`)."""
+    from .ppt_generator import NARRATION_VERSION
+    for slide in slides:
+        segs = lecture_segments(slide, ctx)
+        slide['narration_segments'] = segs
+        slide['narration'] = slide['teacher_narration'] = " ".join(s['text'] for s in segs)
+        slide['speaker_notes'] = slide['narration']
+        slide['narration_version'] = NARRATION_VERSION
+    return slides
