@@ -325,8 +325,10 @@ class TeachingContentTests(TestCase):
         self.assertTrue(points)
         for slide in points:
             t = slide['teaching']
-            for key in ('explanation', 'example', 'activity', 'question', 'teacher_tip', 'takeaway'):
+            for key in ('explanation', 'example', 'why_it_matters', 'takeaway', 'image_query'):
                 self.assertTrue(t[key], key)
+            for teacher_only in ('activity', 'question', 'teacher_tip'):
+                self.assertNotIn(teacher_only, t)
             self.assertIn(slide['point'].lower()[:12], t['example'].lower())
         for slide in deck['slides_list']:
             self.assertEqual(slide['layout'], 'teaching')
@@ -351,12 +353,17 @@ class TeachingContentTests(TestCase):
         self.assertFalse(start_ai_enrichment(admin))  # no key in tests: nothing starts
         points = [s for s in admin.presentation_data['slides_list'] if s.get('point')]
         answer = {'points': [{'explanation': f'Clear explanation of {s["point"]} for the whole class to follow.',
-                              'example': 'Example X', 'activity': 'Activity Y', 'question': 'Question Z?',
-                              'teacher_tip': 'Tip', 'takeaway': 'Remember'} for s in points],
+                              'key_ideas': ['Idea one', 'Idea two'], 'example': 'Example X',
+                              'why_it_matters': 'It matters', 'takeaway': 'Remember',
+                              'image_query': 'mvvm diagram'} for s in points],
                   'case': {'context': 'A city hospital', 'problem': 'P', 'solution': 'S', 'result': 'R'}}
         with patch('alvixapp.teaching_content.ai_teaching_content', return_value=answer):
             self.assertTrue(enrich_deck_with_ai(admin.pk))
             self.assertFalse(enrich_deck_with_ai(admin.pk))  # only once
+        admin.refresh_from_db()
+        first_point = next(s for s in admin.presentation_data['slides_list'] if s.get('point'))
+        self.assertEqual(first_point['teaching']['key_ideas'], ['Idea one', 'Idea two'])
+        self.assertIn('idea-0', [x['target'] for x in first_point['narration_segments']])
         admin.refresh_from_db()
         self.assertEqual(admin.presentation_data['teaching_source'], 'ai')
         first = next(s for s in admin.presentation_data['slides_list'] if s.get('point'))
@@ -410,8 +417,9 @@ class TeacherPowerPointTests(TestCase):
         pictures = [s for s in slides if any(sh.shape_type == 13 for sh in s.shapes)]
         self.assertTrue(pictures)
         notes = [s.notes_slide.notes_text_frame.text for s in slides]
-        self.assertTrue(any('TEACHER TIP' in n and 'ASK THE CLASS' in n for n in notes))
-        self.assertTrue(any('Q1 ANSWER' in n for n in notes))
+        self.assertTrue(any('Here is an example' in n for n in notes))  # the lecture script
+        self.assertTrue(any('Q1 answer' in n for n in notes))
+        self.assertFalse(any('TEACHER TIP' in n for n in notes))
 
     def test_every_topic_picture_has_a_png_copy(self):
         import glob
@@ -434,8 +442,10 @@ class SlideNarrationTests(TestCase):
                 self.assertRegex(seg['target'], r'^[a-z0-9-]+$')
             if slide.get('teaching'):
                 targets = [s['target'] for s in segs]
-                for key in ('title', 'explanation', 'example', 'activity', 'question', 'image'):
+                for key in ('title', 'explanation', 'example', 'takeaway', 'image'):
                     self.assertIn(key, targets)
+                for teacher_only in ('activity', 'question', 'tip'):
+                    self.assertNotIn(teacher_only, targets)
                 self.assertIn(slide['teaching']['example'], slide['narration'])
             if slide.get('visual_steps'):
                 self.assertIn('step-0', [s['target'] for s in segs])
@@ -465,8 +475,9 @@ class SlideNarrationTests(TestCase):
             lesson.save()
         points = [s for s in lesson.presentation_data['slides_list'] if s.get('point')]
         answer = {'points': [{'explanation': f'A clear explanation of {s["point"]} for everybody here.',
-                              'example': 'A cricket scoreboard example', 'activity': 'Count runs', 'question': 'Why?',
-                              'teacher_tip': 'Tip', 'takeaway': 'Remember it'} for s in points], 'case': None}
+                              'key_ideas': [], 'example': 'A cricket scoreboard example', 'why_it_matters': 'W',
+                              'takeaway': 'Remember it', 'image_query': 'cricket scoreboard'} for s in points],
+                  'case': None}
         with patch('alvixapp.teaching_content.ai_teaching_content', return_value=answer):
             self.assertTrue(enrich_deck_with_ai(lesson.pk))
         lesson.refresh_from_db()
@@ -474,3 +485,115 @@ class SlideNarrationTests(TestCase):
         example = next(s for s in first['narration_segments'] if s['target'] == 'example')
         self.assertIn('cricket scoreboard', example['text'])
         self.assertEqual(first['narration'], " ".join(s['text'] for s in first['narration_segments']))
+
+
+class WebImageTests(TestCase):
+    """Real pictures from the web (HTTP replaced by recorded answers: tests never use the network)."""
+
+    WIKIMEDIA_ANSWER = {'query': {'pages': {
+        '1': {'index': 1, 'title': 'File:MVVMPattern.png', 'imageinfo': [{
+            'mime': 'image/png', 'width': 1200, 'thumburl': 'https://upload.wikimedia.org/thumb/mvvm.png',
+            'descriptionurl': 'https://commons.wikimedia.org/wiki/File:MVVMPattern.png',
+            'extmetadata': {'Artist': {'value': '<a href="x">Ugaya40</a>'},
+                            'LicenseShortName': {'value': 'CC BY-SA 3.0'}}}]},
+        '2': {'index': 2, 'title': 'File:Tiny.png', 'imageinfo': [{
+            'mime': 'image/png', 'width': 40, 'thumburl': 'https://upload.wikimedia.org/thumb/tiny.png'}]},
+    }}}
+
+    def fake_get(self, answers):
+        class Response:
+            def __init__(self, data):
+                self.data = data
+
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return self.data
+        calls = []
+
+        def get(url, params=None, timeout=None, headers=None):
+            calls.append((url, params))
+            return Response(answers(url, params))
+        return get, calls
+
+    def test_wikimedia_result_keeps_credit_and_skips_tiny_images(self):
+        from . import image_search
+        get, _ = self.fake_get(lambda url, params: self.WIKIMEDIA_ANSWER)
+        with patch.object(image_search.requests, 'get', get):
+            found = image_search._wikimedia('MVVM architecture', 2)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]['url'], 'https://upload.wikimedia.org/thumb/mvvm.png')
+        self.assertEqual(found[0]['credit'], 'Ugaya40')
+        self.assertEqual(found[0]['license'], 'CC BY-SA 3.0')
+
+    def test_point_slides_get_real_pictures_when_course_is_generated(self):
+        from . import image_search
+        from .teaching_content import enrich_level_decks
+        course = make_course('Mobile Application Development')
+        level = CourseLevel.objects.get(parent_course=course, level='Intermediate')
+        counter = {'n': 0}
+
+        def answers(url, params):
+            if 'wikimedia' not in url:
+                return {'results': []}
+            counter['n'] += 1
+            page = dict(self.WIKIMEDIA_ANSWER['query']['pages']['1'])
+            info = dict(page['imageinfo'][0], thumburl=f"https://upload.wikimedia.org/thumb/p{counter['n']}.png")
+            page['imageinfo'] = [info]
+            return {'query': {'pages': {'1': page}}}
+        get, calls = self.fake_get(answers)
+        with no_gemini(), patch.object(image_search, 'search_images', wraps=image_search.search_images), \
+                patch.object(image_search.search_images, 'allow_in_tests', True, create=True), \
+                patch.object(image_search.requests, 'get', get):
+            self.assertGreater(enrich_level_decks(level, use_ai=False), 0)
+        lesson = DailyLesson.objects.get(course_level=level, generated_course__isnull=True, day_number=1)
+        slides = lesson.presentation_data['slides_list']
+        points = [s for s in slides if s.get('point')]
+        self.assertTrue(points)
+        urls = [s['image_url'] for s in points]
+        self.assertTrue(all(u.startswith('https://upload.wikimedia.org/') for u in urls))
+        self.assertEqual(len(urls), len(set(urls)))  # no picture twice in a lesson
+        self.assertIn('CC BY-SA 3.0', points[0]['image_credit'])
+        self.assertTrue(lesson.presentation_data['images_searched'])
+        self.assertIn('mobile app', calls[0][1]['gsrsearch'])
+
+    def test_no_picture_found_keeps_the_illustration(self):
+        from .teaching_content import enrich_lesson_deck
+        lesson = canonical(make_course('Graphical designing'))
+        with no_gemini():
+            enrich_lesson_deck(lesson.pk, use_ai=False)  # tests: search returns nothing
+        lesson.refresh_from_db()
+        point = next(s for s in lesson.presentation_data['slides_list'] if s.get('point'))
+        self.assertIn('/static/images/topics/', point['image_url'])
+        self.assertTrue(lesson.presentation_data['images_searched'])
+
+    def test_search_phrases_go_from_specific_to_general(self):
+        from .image_search import candidate_queries
+        slide = {'point': 'Separating UI, state and data layers', 'teaching': {'image_query': 'MVVM diagram'}}
+        queries = candidate_queries(slide, 'Mobile Application Development')
+        self.assertEqual(queries[0], 'MVVM diagram')
+        self.assertEqual(queries[-1], 'mobile app')
+        self.assertIn('Separating UI state mobile app', queries)
+
+    def test_powerpoint_uses_the_web_picture(self):
+        import io as _io
+        from PIL import Image
+        from pptx import Presentation
+        from .ppt_generator import generate_lesson_ppt_bytes
+        lesson = canonical(make_course('Data Analytics'))
+        with no_gemini():
+            lesson.presentation_data = build_topic_deck(lesson)
+        for s in lesson.presentation_data['slides_list']:
+            if s.get('point'):
+                s['image_url'] = 'https://upload.wikimedia.org/thumb/chart.png'
+                s['image_credit'] = 'Someone · CC BY 4.0 · Wikimedia Commons'
+        lesson.save()
+        buf = _io.BytesIO()
+        Image.new('RGB', (40, 30), 'red').save(buf, 'PNG')
+        with no_gemini(), patch('alvixapp.image_search.cached_image_bytes', return_value=buf.getvalue()), \
+                patch('alvixapp.ppt_generator.ensure_lesson_audios', side_effect=lambda l, d, force=False: d):
+            prs = Presentation(generate_lesson_ppt_bytes(lesson))
+        texts = [sh.text_frame.text for sl in prs.slides for sh in sl.shapes if sh.has_text_frame]
+        self.assertTrue(any('CC BY 4.0' in t for t in texts))
+        self.assertTrue(any(sh.shape_type == 13 for sl in prs.slides for sh in sl.shapes))

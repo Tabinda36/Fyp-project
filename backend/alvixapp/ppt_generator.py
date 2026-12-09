@@ -1379,6 +1379,20 @@ def _slide_picture_stream(url):
     from PIL import Image
     url = str(url or '')
     path = None
+    if url.startswith('https://'):
+        from .image_search import cached_image_bytes
+        data = cached_image_bytes(url)
+        if not data:
+            return None
+        try:
+            with Image.open(io.BytesIO(data)) as img:
+                out = io.BytesIO()
+                img.convert('RGBA' if img.mode in ('RGBA', 'LA', 'P') else 'RGB').save(out, 'PNG')
+                out.seek(0)
+                return out
+        except Exception as exc:
+            logger.warning(f"Slide picture {url} could not be read: {exc}")
+            return None
     if url.startswith(settings.STATIC_URL):
         rel = url[len(settings.STATIC_URL):]
         if rel.startswith('images/topics/') and rel.endswith('.svg'):
@@ -1428,53 +1442,81 @@ def _teaching_card(slide, left, top, width, height, label, text, fill, accent):
 
 
 def _render_teaching_point_slide(prs, blank_layout, s_data, day_num, lesson_title):
-    """One key point: explanation, example, class activity, question, picture and teacher tip."""
+    """One key point for students: explanation, key ideas, example, a real picture with its
+    credit, and a line to remember."""
     t = s_data.get('teaching') or {}
     slide = prs.slides.add_slide(blank_layout)
     add_standard_header(slide, s_data.get("badge", "KEY POINT"), s_data.get("title", ""), day_num)
     add_standard_footer(slide, day_num, lesson_title)
+    left_w = Inches(7.35)
 
-    box = slide.shapes.add_textbox(Inches(0.8), Inches(1.45), Inches(7.4), Inches(1.35))
+    box = slide.shapes.add_textbox(Inches(0.8), Inches(1.4), left_w, Inches(1.25))
     tf = box.text_frame
     tf.word_wrap = True
     tf.paragraphs[0].text = str(t.get('explanation', ''))
     tf.paragraphs[0].font.size = Pt(15)
     tf.paragraphs[0].font.color.rgb = SLATE_TEXT
 
-    _teaching_card(slide, Inches(0.8), Inches(2.9), Inches(7.4), Inches(1.3), "Example", t.get('example'),
+    ideas = [str(i) for i in t.get('key_ideas') or []]
+    if ideas:
+        add_card_shape(slide, Inches(0.8), Inches(2.75), left_w, Inches(1.75),
+                       fill_color=TIPS_GREEN_BG, border_color=DARK_GREEN, border_width=1.5)
+        ib = slide.shapes.add_textbox(Inches(0.95), Inches(2.82), left_w - Inches(0.3), Inches(1.6))
+        itf = ib.text_frame
+        itf.word_wrap = True
+        itf.paragraphs[0].text = "KEY IDEAS"
+        itf.paragraphs[0].font.size = Pt(10)
+        itf.paragraphs[0].font.bold = True
+        itf.paragraphs[0].font.color.rgb = DARK_GREEN
+        for idea in ideas[:4]:
+            para = itf.add_paragraph()
+            para.text = f"✓  {idea}"
+            para.font.size = Pt(13)
+            para.font.color.rgb = SLATE_TEXT
+            para.space_before = Pt(3)
+    else:
+        _teaching_card(slide, Inches(0.8), Inches(2.75), left_w, Inches(1.75), "Why it matters",
+                       t.get('why_it_matters'), TIPS_GREEN_BG, DARK_GREEN)
+    _teaching_card(slide, Inches(0.8), Inches(4.6), left_w, Inches(1.35), "Example", t.get('example'),
                    LIGHT_GOLD, RGBColor(184, 134, 11))
-    _teaching_card(slide, Inches(0.8), Inches(4.35), Inches(3.62), Inches(2.25), "Try it in class", t.get('activity'),
-                   TIPS_GREEN_BG, DARK_GREEN)
-    _teaching_card(slide, Inches(4.58), Inches(4.35), Inches(3.62), Inches(2.25), "Ask the class", t.get('question'),
-                   RGBColor(239, 246, 255), RGBColor(29, 78, 216))
 
     stream = _slide_picture_stream(s_data.get('image_url'))
     if stream:
-        _add_picture_fit(slide, stream, Inches(8.55), Inches(1.45), Inches(4.0), Inches(2.75))
-    _teaching_card(slide, Inches(8.55), Inches(4.35), Inches(4.0), Inches(2.25), "Teacher tip", t.get('teacher_tip'),
-                   RGBColor(245, 243, 255), RGBColor(109, 40, 217))
+        add_card_shape(slide, Inches(8.4), Inches(1.4), Inches(4.15), Inches(4.25),
+                       fill_color=CARD_BG, border_color=CARD_BORDER, border_width=1)
+        _add_picture_fit(slide, stream, Inches(8.5), Inches(1.5), Inches(3.95), Inches(3.65))
+        credit = s_data.get('image_credit') or s_data.get('image_alt') or ''
+        if credit:
+            cb = slide.shapes.add_textbox(Inches(8.45), Inches(5.2), Inches(4.05), Inches(0.4))
+            cb.text_frame.word_wrap = True
+            cb.text_frame.paragraphs[0].text = f"Image: {credit}"[:140]
+            cb.text_frame.paragraphs[0].font.size = Pt(8)
+            cb.text_frame.paragraphs[0].font.color.rgb = MUTED_GREY
+
+    if t.get('takeaway'):
+        add_card_shape(slide, Inches(0.8), Inches(6.08), Inches(11.75), Inches(0.62),
+                       fill_color=DARK_GREEN, border_color=DARK_GREEN, border_width=1)
+        rb = slide.shapes.add_textbox(Inches(1.0), Inches(6.14), Inches(11.4), Inches(0.5))
+        rp = rb.text_frame.paragraphs[0]
+        rp.text = f"Remember: {t['takeaway']}"
+        rp.font.size = Pt(13)
+        rp.font.bold = True
+        rp.font.color.rgb = LIGHT_GOLD
     return slide
 
 
 def _teacher_notes(s_data):
-    """Speaker notes for the teacher: what to say, the tip, and quiz answers."""
+    """Speaker notes: the lecture script for this slide, and the quiz answers."""
     parts = []
-    t = s_data.get('teaching') or {}
-    if t.get('teacher_tip'):
-        parts.append(f"TEACHER TIP: {t['teacher_tip']}")
-    if t.get('activity'):
-        parts.append(f"CLASS ACTIVITY: {t['activity']}")
-    if t.get('question'):
-        parts.append(f"ASK THE CLASS: {t['question']}")
+    say = s_data.get('narration') or s_data.get('speaker_notes') or ''
+    if say:
+        parts.append(say)
     for i, q in enumerate(s_data.get('questions') or [], start=1):
         if isinstance(q, dict):
             options = q.get('options') or []
             answer = q.get('correct_answer')
             correct = options[answer] if isinstance(answer, int) and 0 <= answer < len(options) else q.get('correct', '')
-            parts.append(f"Q{i} ANSWER: {correct}. {q.get('explanation', '')}".strip())
-    say = s_data.get('speaker_notes') or s_data.get('narration') or ''
-    if say:
-        parts.append(f"WHAT TO SAY: {say}")
+            parts.append(f"Q{i} answer: {correct}. {q.get('explanation', '')}".strip())
     return "\n\n".join(parts)
 
 

@@ -1,16 +1,20 @@
-"""Teaching content for lecture slides: explanation, example, class activity, discussion question,
-teacher tip and takeaway for every point of a lesson.
+"""Slide content for students: explanation, key ideas, example, why it matters, takeaway and a
+real picture for every point of a lesson. No instructions to the teacher.
 
-Two sources:
+Sources:
 - `fallback_point_content`: built-in, subject-aware text (instant, no network). Every new deck
   starts with it.
-- `ai_teaching_content`: Gemini writes point-specific explanations and examples. It runs once per
-  admin lesson in a background thread after the deck is first shown (`start_ai_enrichment`), so
-  nobody waits for it; the next view shows the richer deck. Without a Gemini key, or when the
-  answer is invalid, the built-in text stays.
+- `ai_teaching_content`: Gemini writes point-specific explanations, key ideas and examples, plus a
+  short picture search phrase for each point.
+- `image_search.attach_web_images`: a licensed picture for each point, found on the web.
+
+`enrich_lesson_deck` applies both to a saved admin deck, once. It runs in the background: for
+every tier right after a course is generated (`start_level_enrichment`), and for a single lesson
+after it is first shown (`start_ai_enrichment`). Nobody waits for it.
 """
 import json
 import logging
+import os
 import threading
 
 from django.conf import settings
@@ -25,21 +29,6 @@ _SOFTWARE = {
         "A school result portal: {p} keeps every student's marks correct when teachers edit them at the same time.",
         "A bank's mobile app: {p} is what stops a transfer from being applied twice.",
     ],
-    'activities': [
-        "Pairs write a tiny program (10-15 lines) that shows {p}, then swap and test each other's code.",
-        "Trace a short example on the board step by step; students predict each output before you run it.",
-        "Give a buggy snippet; students find where {p} was ignored and fix it.",
-    ],
-    'questions': [
-        "Where would a real app break if a developer ignored {p}?",
-        "How would you explain {p} to a friend who has never programmed?",
-        "Which everyday app do you think relies on {p}, and how?",
-    ],
-    'tips': [
-        "Live-code a small example; make one deliberate mistake and let students catch it.",
-        "Draw the idea on the board before showing any code.",
-        "Ask students to predict the result first, then run the code to check.",
-    ],
 }
 
 DOMAIN_TEACHING = {
@@ -50,21 +39,6 @@ DOMAIN_TEACHING = {
             "A school website: {p} makes the timetable readable and easy to find.",
             "A news site: {p} affects how quickly readers reach the story they want.",
         ],
-        'activities': [
-            "Open any website with the browser developer tools and find where {p} is used.",
-            "Build a one-section HTML page that shows {p}; compare results in pairs.",
-            "Show a badly built page; students list three fixes related to {p}.",
-        ],
-        'questions': [
-            "Which website you use daily does {p} well, and which does it badly?",
-            "What would a user notice first if {p} was missing?",
-            "How would you test {p} on a phone and on a laptop?",
-        ],
-        'tips': [
-            "Keep a live page open and change one thing at a time while students watch.",
-            "Compare a good and a bad real website side by side before naming the rule.",
-            "Let students inspect real pages with developer tools; it makes the idea concrete.",
-        ],
     },
     'mobile': {
         'noun': 'mobile apps',
@@ -72,21 +46,6 @@ DOMAIN_TEACHING = {
             "A ride-hailing app: {p} decides whether booking a car feels smooth or frustrating.",
             "A banking app: {p} keeps the screens clear and safe on a small display.",
             "A food-delivery app: {p} affects how the app behaves on a slow network.",
-        ],
-        'activities': [
-            "Students open two apps on their phones and compare how each handles {p}.",
-            "Sketch three screens on paper that apply {p}, then review them in pairs.",
-            "Run a small app in the emulator; change one setting related to {p} and observe.",
-        ],
-        'questions': [
-            "Which app on your phone handles {p} best? Why?",
-            "What happens to users when an app ignores {p}?",
-            "How would {p} differ on Android and iOS?",
-        ],
-        'tips': [
-            "Use students' own phones as live examples.",
-            "Show the same screen on a small and a large device.",
-            "Ask students to rate real apps against today's point.",
         ],
     },
     'ai': {
@@ -96,21 +55,6 @@ DOMAIN_TEACHING = {
             "A hospital's X-ray assistant: {p} affects whether doctors can trust its suggestions.",
             "A shop's product recommender: {p} changes what customers are shown next.",
         ],
-        'activities': [
-            "Give a small labelled dataset on paper; groups apply {p} by hand before using any tool.",
-            "Run a ready-made notebook, change one setting related to {p}, and compare the results.",
-            "Students list where {p} could go wrong in a real AI product and how to check it.",
-        ],
-        'questions': [
-            "Where have you met an AI system that got {p} wrong?",
-            "How would you check that {p} was done correctly?",
-            "What risks appear if {p} is ignored in a real product?",
-        ],
-        'tips': [
-            "Start with a tiny example students can work by hand, then scale up with tools.",
-            "Show one failure case; it explains the idea faster than a success.",
-            "Connect the point to an AI tool students already use.",
-        ],
     },
     'data': {
         'noun': 'data work',
@@ -118,21 +62,6 @@ DOMAIN_TEACHING = {
             "A school's exam results: {p} decides whether the class average shown to parents is correct.",
             "A shop's monthly sales sheet: {p} reveals which product really sells best.",
             "A cricket team's match data: {p} shows which batting order wins more often.",
-        ],
-        'activities': [
-            "Give a 15-row table (e.g. class marks); groups apply {p} and share one finding.",
-            "Show a misleading chart; students explain what {p} would fix.",
-            "Students collect a small dataset from the class (e.g. travel time) and apply {p}.",
-        ],
-        'questions': [
-            "What wrong decision could someone make if {p} was skipped?",
-            "Which number or chart in the news could you check using {p}?",
-            "How would you explain the result of {p} to a manager in one sentence?",
-        ],
-        'tips': [
-            "Use data from the students' own lives; it keeps attention high.",
-            "Do one example by hand before using Excel or Python.",
-            "Show the same data as a good and a bad chart.",
         ],
     },
     'security': {
@@ -142,21 +71,6 @@ DOMAIN_TEACHING = {
             "An online shop: {p} protects customers' card details.",
             "A company email system: {p} helps stop phishing messages from reaching staff.",
         ],
-        'activities': [
-            "In a safe practice lab, groups find where {p} is missing in a sample setup.",
-            "Show a real (public) breach story; students identify how {p} could have prevented it.",
-            "Students write a checklist for {p} and review a classmate's setup with it.",
-        ],
-        'questions': [
-            "Which real breach do you know that involved {p}?",
-            "How would a defender notice a problem with {p}?",
-            "Why must we only test {p} on systems we have permission for?",
-        ],
-        'tips': [
-            "Always state the legal and ethical rules before any hands-on demo.",
-            "Use real breach stories from the news; students remember them.",
-            "Pair every attack idea with its defence.",
-        ],
     },
     'design': {
         'noun': 'design',
@@ -165,21 +79,6 @@ DOMAIN_TEACHING = {
             "A concert poster: {p} makes the date and venue readable from across the street.",
             "A mobile banking screen: {p} guides the eye to the 'Send money' button.",
         ],
-        'activities': [
-            "Students find two posters or ads; mark where {p} works and where it fails.",
-            "In 10 minutes, sketch a simple poster that uses {p}; pin them up and compare.",
-            "Redesign a cluttered flyer by fixing only {p}; show before and after.",
-        ],
-        'questions': [
-            "Which brand or poster around you uses {p} really well?",
-            "What would change in this design if we removed {p}?",
-            "How does {p} change the message for a different audience?",
-        ],
-        'tips': [
-            "Show a good and a bad example side by side; let students spot the difference first.",
-            "Use real local posters, menus or packaging as examples.",
-            "Ask students to critique before they create.",
-        ],
     },
     'software_design': {
         'noun': 'software design',
@@ -187,21 +86,6 @@ DOMAIN_TEACHING = {
             "A booking system: {p} decides whether adding a new payment method breaks other features.",
             "A school management system: {p} keeps attendance, fees and results separate and easy to change.",
             "An online shop: {p} lets the team change the delivery rules without touching checkout.",
-        ],
-        'activities': [
-            "Groups draw a simple class or component diagram that applies {p}.",
-            "Show a messy design; students point out where {p} is broken and propose a fix.",
-            "Role-play: one student is the 'client' changing a requirement; others check how {p} helps.",
-        ],
-        'questions': [
-            "What would happen to this system in a year if {p} was ignored?",
-            "Which trade-off does {p} bring?",
-            "How would you explain {p} with a non-software example (a kitchen, a school)?",
-        ],
-        'tips': [
-            "Draw the design before showing code.",
-            "Use a system students know (their school or a shop).",
-            "Change a requirement mid-lesson to show why the design matters.",
         ],
     },
     'cs': _SOFTWARE,
@@ -213,21 +97,6 @@ GENERAL_TEACHING = {
         "In daily life: {p} is what makes the result reliable instead of a lucky guess.",
         "At work: a professional uses {p} to get the same good result every time.",
         "At home: trying {p} step by step shows why each step matters.",
-    ],
-    'activities': [
-        "In pairs, students explain {p} to each other in their own words, then share one example.",
-        "Demonstrate {p} once, then students try it themselves and compare results.",
-        "Students write one question about {p} and swap with a partner to answer.",
-    ],
-    'questions': [
-        "Where have you seen {p} in your own life?",
-        "What goes wrong when someone skips {p}?",
-        "How would you teach {p} to a younger student?",
-    ],
-    'tips': [
-        "Start with a real object or situation before the theory.",
-        "Let students try first, then explain.",
-        "Check understanding with one quick question before moving on.",
     ],
 }
 
@@ -247,22 +116,22 @@ def _lower_first(text):
 
 
 def fallback_point_content(point, index, ctx):
-    """Built-in teaching text for one point of the lesson."""
+    """Built-in content for one point of the lesson (no network)."""
+    from .image_search import image_query
     t = teaching_templates(ctx['course_title'])
     p = _lower_first(point)
     profile = ctx['profile']
-    pick = lambda items: items[index % len(items)].format(p=p)  # noqa: E731
     return {
         'explanation': (
-            f"{point} is a building block of {ctx['topic']}. Learn what it means, see it in a real "
-            f"{t['noun']} example, then practise it yourself ({ctx['level']} level, "
-            f"{profile['university']} standard)."
+            f"{point} is a building block of {ctx['topic']} in {ctx['course_title']}. "
+            f"At {ctx['level']} level the focus is {profile['overview_focus']}."
         ),
-        'example': pick(t['examples']),
-        'activity': pick(t['activities']),
-        'question': pick(t['questions']),
-        'teacher_tip': t['tips'][index % len(t['tips'])],
+        'key_ideas': [],
+        'example': t['examples'][index % len(t['examples'])].format(p=p),
+        'why_it_matters': (f"Good {t['noun']} depends on {p}: done well, results are clear and reliable; "
+                           f"skipped, problems appear later and cost more to fix."),
         'takeaway': f"Apply {p} on purpose, and check your result against it.",
+        'image_query': image_query(point, ctx['course_title']),
     }
 
 
@@ -270,7 +139,7 @@ def fallback_point_content(point, index, ctx):
 # AI (Gemini)
 # ---------------------------------------------------------------------------
 
-_FIELDS = ('explanation', 'example', 'activity', 'question', 'teacher_tip', 'takeaway')
+_TEXT_FIELDS = ('explanation', 'example', 'why_it_matters', 'takeaway', 'image_query')
 
 
 def _valid_ai_answer(data, points):
@@ -280,9 +149,10 @@ def _valid_ai_answer(data, points):
     for item in data['points'][:len(points)]:
         if not isinstance(item, dict):
             return None
-        row = {k: str(item.get(k) or '').strip() for k in _FIELDS}
-        if not all(row[k] for k in ('explanation', 'example', 'activity', 'question')) \
-                or len(row['explanation']) < 40:
+        row = {k: str(item.get(k) or '').strip() for k in _TEXT_FIELDS}
+        ideas = item.get('key_ideas') if isinstance(item.get('key_ideas'), list) else []
+        row['key_ideas'] = [str(i).strip() for i in ideas if str(i).strip()][:4]
+        if not row['explanation'] or not row['example'] or len(row['explanation']) < 40:
             return None
         out.append(row)
     if len(out) != len(points):
@@ -293,29 +163,29 @@ def _valid_ai_answer(data, points):
 
 
 def ai_teaching_content(ctx, points):
-    """Gemini's teaching content for the lesson's points, or None."""
+    """Gemini's slide content for the lesson's points, or None."""
     from .ai_helpers import get_gemini_api_key
     api_key = get_gemini_api_key()
     if not api_key or not points:
         return None
     profile = ctx['profile']
     listed = "\n".join(f"{i}. {p}" for i, p in enumerate(points, start=1))
-    prompt = f"""You are an experienced university teacher preparing slides that another teacher will use in class.
+    prompt = f"""You write lecture slides for university students in Pakistan.
 Course: "{ctx['course_title']}" — {ctx['level']} level, benchmarked to {profile['university']} ({profile['country']}).
 Teaching style: {profile['approach']}
-Today's topic: "{ctx['topic']}". Points to teach today:
+Today's topic: "{ctx['topic']}". Points of today's lecture:
 {listed}
 
-For EACH point, in the same order, write:
-- explanation: 2-3 clear sentences a student can understand, specific to this point (no filler).
-- example: one concrete, realistic example (a named everyday situation, product or workplace) showing the point.
-- activity: one 5-10 minute classroom activity the teacher can run for this point.
-- question: one discussion question to ask the class.
-- teacher_tip: one practical tip for teaching this point.
+For EACH point, in the same order, write slide content for students (not instructions for the teacher):
+- explanation: 2-3 clear, accurate sentences that teach the point itself (definitions, how it works).
+- key_ideas: 3 short bullet facts a student should note down (max 12 words each).
+- example: one concrete, realistic example (a named app, product, company or everyday situation, ideally familiar in Pakistan) showing the point.
+- why_it_matters: one sentence on why this matters in real work.
 - takeaway: one short sentence to remember.
+- image_query: 2-5 words to search for a clear photo or diagram of this point (e.g. "MVVM architecture diagram").
 Also write one real-world case about today's topic: context, problem, solution, result (one sentence each).
 Use simple English. Stay strictly on this course's subject. Return ONLY JSON:
-{{"points": [{{"explanation": "", "example": "", "activity": "", "question": "", "teacher_tip": "", "takeaway": ""}}],
+{{"points": [{{"explanation": "", "key_ideas": ["", "", ""], "example": "", "why_it_matters": "", "takeaway": "", "image_query": ""}}],
   "case": {{"context": "", "problem": "", "solution": "", "result": ""}}}}"""
     try:
         from google import genai
@@ -327,33 +197,58 @@ Use simple English. Stay strictly on this course's subject. Return ONLY JSON:
             text = text[4:]
         return _valid_ai_answer(json.loads(text), points)
     except Exception as exc:
-        logger.warning("AI teaching content failed for %s: %s", ctx['topic'], exc)
+        logger.warning("AI slide content failed for %s: %s", ctx['topic'], exc)
         return None
 
 
-_RUNNING = set()
-_LOCK = threading.Lock()
+# ---------------------------------------------------------------------------
+# Enriching saved decks (AI text + web pictures), in the background
+# ---------------------------------------------------------------------------
+
+def needs_enrichment(pdata):
+    """True while a saved deck still has built-in text (and a key is set) or no web pictures yet."""
+    from .ai_helpers import get_gemini_api_key
+    if not isinstance(pdata, dict) or not pdata.get('slides_list') or pdata.get('source') == 'uploaded_ppt':
+        return False
+    wants_ai = pdata.get('teaching_source') == 'built-in' and bool(get_gemini_api_key())
+    return wants_ai or not pdata.get('images_searched')
 
 
-def enrich_deck_with_ai(lesson_id):
-    """Replaces the built-in teaching text of a saved deck with Gemini's (once per lesson)."""
-    from .lecture_deck import apply_teaching_content, lesson_context
+def enrich_lesson_deck(lesson_id, use_ai=True):
+    """Improves one admin lesson's saved deck: Gemini's text (once) and real web pictures (once).
+    Builds the deck first when the lesson has none. Returns True when something changed."""
+    from .image_search import attach_web_images
+    from .lecture_deck import apply_teaching_content, build_topic_deck, deck_is_current, lesson_context
     from .models import DailyLesson
     from .ppt_service import _audio_path
-    import os
     lesson = DailyLesson.objects.select_related('course_level__parent_course', 'generated_course').get(pk=lesson_id)
     pdata = lesson.presentation_data
-    if not isinstance(pdata, dict) or pdata.get('teaching_source') != 'built-in':
+    if not deck_is_current(pdata):
+        pdata = build_topic_deck(lesson)
+    if pdata.get('source') == 'uploaded_ppt':
         return False
     ctx = lesson_context(lesson)
-    point_slides = [s for s in pdata.get('slides_list', []) if s.get('point')]
-    answer = ai_teaching_content(ctx, [s['point'] for s in point_slides])
-    if not answer:
+    changed_slides, changed = [], False
+    if use_ai and pdata.get('teaching_source') == 'built-in':
+        point_slides = [s for s in pdata['slides_list'] if s.get('point')]
+        answer = ai_teaching_content(ctx, [s['point'] for s in point_slides])
+        if answer:
+            changed_slides += apply_teaching_content(pdata, answer, ctx)
+            pdata['teaching_source'] = 'ai'
+            changed = True
+    if not pdata.get('images_searched'):
+        before = {s.get('slide_number'): s.get('image_url') for s in pdata['slides_list']}
+        if attach_web_images(pdata['slides_list'], ctx['course_title']):
+            from .lecture_deck import attach_lecture_narration
+            updated = [s for s in pdata['slides_list'] if s.get('image_url') != before.get(s.get('slide_number'))]
+            attach_lecture_narration(updated, ctx)  # the spoken line about the picture
+            changed_slides += [s.get('slide_number') for s in updated]
+        pdata['images_searched'] = True
+        changed = True
+    if not changed:
         return False
-    changed = apply_teaching_content(pdata, answer, ctx)
-    pdata['teaching_source'] = 'ai'
     DailyLesson.objects.filter(pk=lesson.pk).update(presentation_data=pdata)
-    for number in changed:  # their narration changed: drop the old audio
+    for number in set(changed_slides):  # their narration changed: drop the old audio
         try:
             os.remove(_audio_path(lesson.pk, number))
         except OSError:
@@ -361,26 +256,62 @@ def enrich_deck_with_ai(lesson_id):
     return True
 
 
-def start_ai_enrichment(lesson):
-    """Starts `enrich_deck_with_ai` in the background once per lesson (only with a Gemini key)."""
-    from .ai_helpers import get_gemini_api_key
-    pdata = lesson.presentation_data
-    if not get_gemini_api_key() or not isinstance(pdata, dict) or pdata.get('teaching_source') != 'built-in':
-        return False
+# Old name, kept for callers.
+def enrich_deck_with_ai(lesson_id):
+    return enrich_lesson_deck(lesson_id, use_ai=True)
+
+
+_RUNNING = set()
+_LOCK = threading.Lock()
+
+
+def _run_in_background(key, work):
+    if getattr(settings, 'RUNNING_TESTS', False):
+        return False  # tests run the work directly
     with _LOCK:
-        if lesson.pk in _RUNNING:
+        if key in _RUNNING:
             return False
-        _RUNNING.add(lesson.pk)
+        _RUNNING.add(key)
 
     def run():
         try:
-            enrich_deck_with_ai(lesson.pk)
+            work()
         except Exception as exc:
-            logger.warning("AI teaching content for lesson %s failed: %s", lesson.pk, exc)
+            logger.warning("Slide enrichment %s failed: %s", key, exc)
         finally:
             with _LOCK:
-                _RUNNING.discard(lesson.pk)
+                _RUNNING.discard(key)
             close_old_connections()
 
-    threading.Thread(target=run, daemon=True, name=f"alvix-teach-{lesson.pk}").start()
+    threading.Thread(target=run, daemon=True, name=f"alvix-slides-{key}").start()
     return True
+
+
+def start_ai_enrichment(lesson):
+    """Improves one lesson's deck in the background (after it is first shown)."""
+    if not needs_enrichment(lesson.presentation_data):
+        return False
+    return _run_in_background(f"lesson-{lesson.pk}", lambda: enrich_lesson_deck(lesson.pk))
+
+
+def enrich_level_decks(course_level, use_ai=True):
+    """Builds and improves the deck of every admin lesson of a tier. Returns how many changed."""
+    from .models import DailyLesson
+    count = 0
+    for lesson_id in DailyLesson.objects.filter(course_level=course_level, generated_course__isnull=True
+                                                ).order_by('day_number').values_list('id', flat=True):
+        try:
+            count += bool(enrich_lesson_deck(lesson_id, use_ai=use_ai))
+        except Exception as exc:
+            logger.warning("Deck for lesson %s could not be prepared: %s", lesson_id, exc)
+    return count
+
+
+def start_level_enrichment(levels, use_ai=True):
+    """Right after a course is generated: prepare every tier's slides (text and pictures) in the
+    background, so they are ready before students open them."""
+    levels = list(levels)
+    if not levels:
+        return False
+    key = "levels-" + "-".join(str(level.pk) for level in levels)
+    return _run_in_background(key, lambda: [enrich_level_decks(level, use_ai=use_ai) for level in levels])

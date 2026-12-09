@@ -434,17 +434,20 @@ def _visible_points(slide):
 
 def _point_narration(slide):
     t = slide['teaching']
-    return (f"{slide['point']}. {t['explanation']} For example: {t['example']} "
-            f"Try this in class: {t['activity']} A question for you: {t['question']} "
-            f"Remember: {t['takeaway']}")
+    ideas = " ".join(_sentence(i) for i in t.get('key_ideas') or [])
+    return (f"{slide['point']}. {t['explanation']} {ideas} For example: {t['example']} "
+            f"{t.get('why_it_matters', '')} Remember: {t['takeaway']}").replace('  ', ' ')
 
 
 def _set_point_teaching(slide, content):
     """Puts one point's teaching content on its slide (shown on the slide, in the explanation
     panel and in the PowerPoint speaker notes)."""
+    content.setdefault('key_ideas', [])
+    content.setdefault('why_it_matters', '')
     slide['teaching'] = content
-    slide['key_points'] = [content['explanation'], f"Example: {content['example']}",
-                           f"Try in class: {content['activity']}", f"Ask the class: {content['question']}"]
+    slide['key_points'] = ([content['explanation']] + list(content['key_ideas'])
+                           + [f"Example: {content['example']}"]
+                           + ([f"Why it matters: {content['why_it_matters']}"] if content['why_it_matters'] else []))
     slide['speaker_notes'] = _point_narration(slide)
     slide['concept_explanation'] = content['explanation']
     slide['real_world_example'] = content['example']
@@ -769,12 +772,14 @@ def lecture_segments(slide, ctx):
         t = slide['teaching']
         say('title', f"Let's look at {slide['point']}")
         say('explanation', t['explanation'])
-        say('example', f"Here is an example. {t['example']}")
+        for i, idea in enumerate(t.get('key_ideas') or []):
+            say(f'idea-{i}', f"{'Note this down' if i == 0 else 'Also note'}: {idea}")
         if slide.get('image_url'):
-            say('image', f"This picture shows the idea: {slide.get('image_alt', '').lower()}")
-        say('activity', f"Now let's try it. {t['activity']}")
-        say('question', f"And a question for you to think about: {t['question']}")
-        say('title', f"Remember: {t['takeaway']}")
+            say('image', f"Look at this picture: {slide.get('image_alt') or slide['point']}")
+        say('example', f"Here is an example. {t['example']}")
+        say('why', t.get('why_it_matters'))
+        say('watch', f"Be careful: {slide.get('watch_out')}" if slide.get('watch_out') else '')
+        say('takeaway', f"Remember: {t['takeaway']}")
     elif kind == 'academic' and (slide.get('today_points') or slide.get('other_points')):
         say('title', f"Here is the whole topic of {ctx['topic']}")
         for i, p in enumerate(slide.get('today_points') or []):

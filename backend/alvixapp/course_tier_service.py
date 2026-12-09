@@ -223,10 +223,19 @@ def create_course_tiers_and_curriculum(admin_course, force=False, use_ai=False):
 
         created_levels.append(level_obj)
 
+    # Prepare every tier's lecture slides (AI text and real web pictures) in the background, so
+    # they are ready before the first student opens a lesson.
+    from .teaching_content import start_level_enrichment
+    start_level_enrichment(created_levels, use_ai=use_ai or bool(_gemini_key()))
     return created_levels
 
 
-def rebuild_level(course_level, use_ai=True):
+def _gemini_key():
+    from .ai_helpers import get_gemini_api_key
+    return get_gemini_api_key()
+
+
+def rebuild_level(course_level, use_ai=True, prepare_slides='background'):
     """Rebuilds one tier completely, in order: its topics and day lessons (AI, or the built-in
     curriculum when the AI is off or fails), then its modules, academic lessons and curriculum
     slides from those topics, then every enrolled student's copy. Progress and submitted
@@ -242,6 +251,13 @@ def rebuild_level(course_level, use_ai=True):
     course_level.curriculum_version = CURRICULUM_VERSION
     course_level.save(update_fields=['curriculum_version'])
     sync_level_students(course_level)
+    # Lecture slides with AI text and real pictures: now (management commands, whose background
+    # threads would die with the process) or in the background (web requests).
+    from .teaching_content import enrich_level_decks, start_level_enrichment
+    if prepare_slides == 'now':
+        enrich_level_decks(course_level, use_ai=use_ai)
+    elif prepare_slides == 'background':
+        start_level_enrichment([course_level], use_ai=use_ai)
 
 
 def _apply_plan(course_level, topics, plan):

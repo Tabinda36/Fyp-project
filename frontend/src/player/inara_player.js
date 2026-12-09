@@ -884,7 +884,7 @@ class LecturePlayer {
         const figure = (maxH = 220) => (imageUrl ? `
             <figure data-pen="image" data-pen-style="circle" class="m-0 d-flex flex-column align-items-center justify-content-center rounded-4 p-2" style="background:#F3F8F5;border:1px solid #CFE3D8;">
                 <img src="${imageUrl}" alt="${imageAlt}" class="img-fluid rounded-3" style="max-height:${maxH}px;object-fit:contain;">
-                <figcaption class="small text-muted mt-1 text-center">${imageAlt}</figcaption>
+                <figcaption class="small text-muted mt-1 text-center">${imageAlt}${slide.image_credit ? `<div style="font-size:.65rem;opacity:.8;">Image: ${slide.image_credit}</div>` : ''}</figcaption>
             </figure>` : '');
         const card = (icon, label, text, bg, accent, fill = false, pen = '') => (text ? `
             <div ${pen ? `data-pen="${pen}"` : ''} class="rounded-3 py-2 px-3${fill ? ' h-100' : ''}" style="background:${bg};border-left:4px solid ${accent};">
@@ -934,7 +934,11 @@ class LecturePlayer {
                         <div class="small fw-bold text-uppercase mb-2" style="color:${GOLD};letter-spacing:.5px;">Today we learn</div>
                         <div class="d-flex flex-wrap gap-2">${chips}</div>
                     </div>
-                    ${imageUrl ? `<div class="d-none d-md-block flex-shrink-0" role="img" aria-label="${imageAlt}" data-pen="image" data-pen-style="circle" style="width:40%;background:url('${imageUrl}') center/cover no-repeat;border-left:3px solid ${GOLD};"></div>` : ''}
+                    ${imageUrl ? `
+                    <div class="d-none d-md-flex flex-shrink-0 position-relative overflow-hidden align-items-center justify-content-center" style="width:42%;border-left:3px solid ${GOLD};background:#022C22;">
+                        <div aria-hidden="true" style="position:absolute;inset:-20px;background:url('${imageUrl}') center/cover no-repeat;filter:blur(18px) brightness(.55);"></div>
+                        <img src="${imageUrl}" alt="${imageAlt}" data-pen="image" data-pen-style="circle" class="position-relative rounded-3 shadow" style="max-width:92%;max-height:88%;object-fit:contain;">
+                    </div>` : ''}
                 </div>`;
         }
 
@@ -952,19 +956,23 @@ class LecturePlayer {
 
         if (type === 'academic' && slide.teaching) {
             const t = slide.teaching;
+            const ideas = list(t.key_ideas);
+            const ideasHtml = ideas.length ? `
+                <div class="rounded-3 py-2 px-3" style="background:#ECFDF5;border-left:4px solid ${GREEN};">
+                    <div class="fw-bold text-uppercase mb-1" style="color:${GREEN};letter-spacing:.4px;font-size:.72rem;"><i class="bi bi-journal-check me-1"></i>Key ideas</div>
+                    ${ideas.map((idea, i) => `<div data-pen="idea-${i}" class="d-flex gap-2 align-items-start mb-1" style="font-size:.85rem;"><i class="bi bi-check2-circle" style="color:${GREEN};"></i><span class="text-dark">${idea}</span></div>`).join('')}
+                </div>` : card('bi-graph-up-arrow', 'Why it matters', t.why_it_matters, '#ECFDF5', GREEN, false, 'why');
             return page(`
                 <div class="row g-3">
                     <div class="col-lg-7 d-flex flex-column gap-2">
-                        <p class="mb-1 text-dark" data-pen="explanation" style="line-height:1.5;font-size:.9rem;">${t.explanation || ''}</p>
+                        <p class="mb-1 text-dark" data-pen="explanation" style="line-height:1.45;font-size:.88rem;">${t.explanation || ''}</p>
+                        ${ideasHtml}
                         ${card('bi-lightbulb-fill', 'Example', t.example, '#FEF9E7', '#B8860B', false, 'example')}
-                        <div class="row g-2">
-                            <div class="col-md-6">${card('bi-people-fill', 'Try it in class', t.activity, '#ECFDF5', GREEN, true, 'activity')}</div>
-                            <div class="col-md-6">${card('bi-chat-quote-fill', 'Ask the class', t.question, '#EFF6FF', '#1D4ED8', true, 'question')}</div>
-                        </div>
                     </div>
                     <div class="col-lg-5 d-flex flex-column gap-2">
                         ${imageUrl ? figure(140) : ''}
-                        ${card('bi-person-video3', 'Teacher tip', t.teacher_tip, '#F5F3FF', '#6D28D9', false, 'tip')}
+                        ${ideas.length ? card('bi-graph-up-arrow', 'Why it matters', t.why_it_matters, '#F8FAFC', '#475569', false, 'why') : card('bi-exclamation-triangle-fill', 'Watch out', slide.watch_out, '#FEF2F2', '#B91C1C', false, 'watch')}
+                        ${t.takeaway ? `<div data-pen="takeaway" class="px-3 py-2 rounded-3 fw-semibold" style="background:${GREEN};color:#FEF9E7;font-size:.8rem;"><i class="bi bi-bookmark-star-fill me-2" style="color:${GOLD};"></i>Remember: ${t.takeaway}</div>` : ''}
                     </div>
                 </div>`);
         }

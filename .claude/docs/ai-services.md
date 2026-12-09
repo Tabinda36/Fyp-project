@@ -62,3 +62,14 @@ All modules are in `alvixapp/`. SDK: `google-genai` (`genai.Client(api_key=...).
 ## Lecture narration and whiteboard pen
 - Topic decks (`narration_source: 'slides'`) build each slide's narration in `lecture_deck.lecture_segments`. It is made only from what is on the slide and split into `narration_segments` of `{target, text}`. `narration` is the parts joined with single spaces. `enrich_lecture_with_narrations`, the 30-minute padding and `_pick_narration` all leave this narration alone.
 - In the player, `renderTeachingSlide` marks elements with `data-pen="<target>"`, plus `data-pen-style="circle"` for pictures, steps and topic chips. `penSetup` adds an SVG layer and a pen icon. The spoken position picks the part: audio `timeupdate` (time ÷ duration), speech `onboundary` (character index) or the muted timer. `penGo` then underlines or circles that element, draws arrows between workflow steps, and fades earlier strokes. Keep the `data-pen` names in the renderer and `lecture_segments` in step.
+
+## Real slide pictures (`image_search.py`)
+- `attach_web_images` gives every key-point slide, and the case slide, a licensed picture of its topic. It tries search phrases from most to least specific (`candidate_queries`): Gemini's `image_query`, then the point plus the subject area, then the point's main words, then the subject alone. A picture is never used twice in one lesson. Providers are Google Programmable Search when `GOOGLE_CSE_API_KEY` and `GOOGLE_CSE_ID` are set (Creative Commons images only), then Wikimedia Commons, then Openverse. The last two need no key.
+- Each slide stores the picture's address with `image_credit` (author · licence · provider). The player and the PowerPoint show the credit. `cached_image_bytes` downloads a picture only when a PowerPoint is built, into `MEDIA_ROOT/slide_images`.
+- When it runs:
+  - right after a course is generated, through `start_level_enrichment` in a background thread;
+  - after a tier is rebuilt (`rebuild_level`: in the background from the web, directly from the management command);
+  - on a lesson's first view if its deck still needs it (`needs_enrichment`).
+  - `images_searched` makes sure each deck is searched only once. If nothing is found, the slide keeps its topic illustration.
+- Slides contain no instructions to the teacher. Point slides show an explanation, key ideas (from AI), an example, why it matters or a mistake to avoid, something to remember, and the picture.
+- Tests never use the network: `search_images` returns nothing while tests run, unless a test sets `allow_in_tests` and replaces `requests.get`.

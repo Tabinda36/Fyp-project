@@ -3,7 +3,8 @@
 Each tier gets topics that are specific to its course and to its benchmark university
 (Beginner: ETH Zurich, Intermediate: Imperial College London, Advanced: MIT).
 
-For every tier it rebuilds, in order (`course_tier_service.rebuild_level`):
+For every tier it rebuilds, in order (`course_tier_service.rebuild_level`), then prepares each
+lesson's lecture slides with real pictures from the web (and Gemini text unless --no-ai):
 - the tier's topics and the admin's ("canonical") day lessons, assignments and quizzes;
 - the tier's modules, academic lessons and curriculum slides, built from those topics;
 - every enrolled student's copy (title, text, slides, and the assignment/quiz of days the
@@ -76,7 +77,7 @@ class Command(BaseCommand):
                 levels = levels.filter(curriculum_version__lt=CURRICULUM_VERSION)
             for level in levels:
                 try:
-                    rebuild_level(level, use_ai=use_ai)
+                    rebuild_level(level, use_ai=use_ai, prepare_slides='now')
                 except Exception as exc:  # one broken tier must not stop the others
                     self.stderr.write(self.style.ERROR(f"  [{level.level}] failed: {exc}"))
                     continue
