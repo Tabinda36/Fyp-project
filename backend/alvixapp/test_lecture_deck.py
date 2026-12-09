@@ -914,3 +914,35 @@ class AdminModulesMatchStudentCourseTests(TestCase):
             create_course_tiers_and_curriculum(course)
         titles = set(CourseModule.objects.filter(course_level=level).values_list('title', flat=True))
         self.assertNotIn('Old module', titles)
+
+
+class TwentyMinuteLectureTests(TestCase):
+    def test_lecture_is_over_twenty_minutes_with_200_plus_words_a_slide(self):
+        from . import teaching_content
+        lesson = canonical(make_course('Mobile Application Development'))
+        with no_gemini():
+            lesson.presentation_data = build_topic_deck(lesson)
+            lesson.save()
+        calls = {'n': 0}
+
+        def fake_batch(api_key, ctx, batch):
+            calls['n'] += 1
+            # First try: the first slide comes back too short; the retry fixes it.
+            data = {'slides': []}
+            for s in batch:
+                n = 20 if (calls['n'] == 1 and s is batch[0]) else 340
+                per_part = max(1, n // len(s['narration_segments']))
+                data['slides'].append({'slide_number': s['slide_number'], 'parts': [
+                    {'target': seg['target'], 'text': " ".join(['teach'] * per_part)} for seg in s['narration_segments']]})
+            return teaching_content._valid_script(data, batch)
+        with patch('alvixapp.ai_helpers.get_gemini_api_key', return_value='k'), \
+                patch('alvixapp.teaching_content.ai_teaching_content', return_value=None), \
+                patch('alvixapp.teaching_content._script_batch', side_effect=fake_batch):
+            teaching_content.enrich_lesson_deck(lesson.pk)
+        lesson.refresh_from_db()
+        pdata = lesson.presentation_data
+        for slide in pdata['slides_list']:
+            self.assertGreaterEqual(len(slide['narration'].split()), 200, slide['title'])
+            self.assertEqual(slide['concept_explanation'], slide['narration'])  # explanation panel
+        self.assertGreater(teaching_content.lecture_minutes(pdata), 20)
+        self.assertEqual(pdata['script_version'], teaching_content.SCRIPT_VERSION)

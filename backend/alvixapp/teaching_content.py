@@ -207,8 +207,9 @@ Use simple English. Stay strictly on this course's subject. Return ONLY JSON:
 # Lecture script: about two minutes of teaching per slide
 # ---------------------------------------------------------------------------
 
-SCRIPT_VERSION = 1
-SCRIPT_MIN_WORDS = 220      # shorter answers are not used (the slide keeps its built-in narration)
+SCRIPT_VERSION = 2          # 2: 320-380 words a slide (lectures of 20+ minutes)
+SCRIPT_MIN_WORDS = 220      # shorter answers are not used (asked again once, then built-in narration)
+SPOKEN_WORDS_PER_MINUTE = 150
 SCRIPT_BATCH = 6            # slides per Gemini call; batches run at the same time
 
 
@@ -231,7 +232,7 @@ Rules:
 - Expand every part into natural spoken teaching (2-5 sentences): explain the idea in depth, give a concrete
   example or comparison (local examples welcome: Daraz, JazzCash, Careem, banks, universities), and connect it
   to the topic. Do not just repeat the slide text.
-- Each slide must be 280-340 words in total (about two minutes of speech).
+- Each slide must be 320-380 words in total (more than two minutes of speech); never fewer than 300.
 - Speak to students ("you"); never give instructions to a teacher. No markdown, no lists, no emojis.
 - On a quiz slide, explain what each question checks but never reveal the answers.
 Return ONLY JSON: {{"slides": [{{"slide_number": 1, "parts": [{{"target": "title", "text": "..."}}]}}]}}"""
@@ -283,12 +284,23 @@ def ai_lecture_script(ctx, slides):
     slides = [s for s in slides if s.get('narration_segments')]
     if not api_key or not slides:
         return {}
-    batches = [slides[i:i + SCRIPT_BATCH] for i in range(0, len(slides), SCRIPT_BATCH)]
     result = {}
-    with ThreadPoolExecutor(max_workers=len(batches)) as pool:
-        for found in pool.map(lambda b: _script_batch(api_key, ctx, b), batches):
-            result.update(found)
+    pending = slides
+    for _attempt in range(2):  # slides whose answer was too short or did not match: ask once more
+        batches = [pending[i:i + SCRIPT_BATCH] for i in range(0, len(pending), SCRIPT_BATCH)]
+        if not batches:
+            break
+        with ThreadPoolExecutor(max_workers=len(batches)) as pool:
+            for found in pool.map(lambda b: _script_batch(api_key, ctx, b), batches):
+                result.update(found)
+        pending = [s for s in slides if s['slide_number'] not in result]
     return result
+
+
+def lecture_minutes(pdata):
+    """How long the lecture takes to speak, in minutes."""
+    words = sum(len(str(s.get('narration', '')).split()) for s in (pdata or {}).get('slides_list', []))
+    return words / SPOKEN_WORDS_PER_MINUTE
 
 
 def apply_lecture_script(pdata, script):
@@ -300,6 +312,8 @@ def apply_lecture_script(pdata, script):
         if parts:
             slide['narration_segments'] = parts
             slide['narration'] = slide['teacher_narration'] = slide['speaker_notes'] = " ".join(p['text'] for p in parts)
+            # The "Slide Explanation" panel shows the same full explanation that Inara speaks.
+            slide['concept_explanation'] = slide['narration']
             slide['script_source'] = 'ai'
             changed.append(slide['slide_number'])
     return changed
