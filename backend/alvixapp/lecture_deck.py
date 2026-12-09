@@ -23,7 +23,7 @@ from .tier_curriculum import course_domain, tier_profile
 
 # Bump when the deck layout or wording changes: saved decks with an older version are rebuilt
 # (decks made from an uploaded PowerPoint never are).
-DECK_VERSION = 8
+DECK_VERSION = 9
 MIN_SLIDES = 10
 # Placeholder material written by the backup curriculum builder (deep_curriculum_service).
 TEMPLATE_CODE_TITLE = "Production Implementation Blueprint"
@@ -717,6 +717,7 @@ def build_topic_deck(lesson, base_data=None):
     for number, slide in enumerate(slides, start=1):
         slide['slide_number'] = number
     attach_lecture_narration(slides, ctx)
+    dedupe_lecture(slides)
 
     data = dict(base_data or {})
     data.update({
@@ -839,7 +840,7 @@ def lecture_segments(slide, ctx):
         for i, idea in enumerate(t.get('key_ideas') or []):
             say(f'idea-{i}', f"{'Note this down' if i == 0 else 'Also note'}: {idea}")
         if slide.get('image_url'):
-            say('image', f"Look at this picture: {slide.get('image_alt') or slide['point']}")
+            say('image', f"This picture of {(slide.get('image_alt') or 'the idea').lower()} helps us see {slide.get('title') or slide['point']}")
         say('example', f"Here is an example. {t['example']}")
         say('why', t.get('why_it_matters'))
         say('watch', f"Be careful: {slide.get('watch_out')}" if slide.get('watch_out') else '')
@@ -899,95 +900,39 @@ def lecture_segments(slide, ctx):
     return segs
 
 
-# Built-in narration is at least this long per slide, so a lecture runs over 20 minutes even
-# before (or without) Gemini's script: 12 slides x 250 words at ~138 spoken words a minute.
-BUILTIN_MIN_WORDS = 250
-
-
-def _words(segs):
-    return sum(len(s['text'].split()) for s in segs)
-
-
 def _elaborate(slide, ctx, segs):
-    """Turns the slide's short parts into teaching: each part is explained further from the
-    slide's own content, then the slide is recapped, until it is at least BUILTIN_MIN_WORDS."""
-    from .teaching_content import teaching_templates
-    noun = teaching_templates(ctx['course_title'])['noun']
-    profile = ctx['profile']
-    title = slide.get('title') or ctx['topic']
-    t = slide.get('teaching') or {}
-    point = slide.get('point') or title
-    extra = {
-        'title': (f"This part of today's lecture belongs to {ctx.get('main_topic') or ctx['topic']}, one of the key "
-                  f"topics of {ctx['course_title']}. At {ctx['level']} level, following the {profile['university']} "
-                  f"standard, we focus on {profile['overview_focus']}. So, as you listen, look for three things: "
-                  f"the main idea, the reason it matters, and where you would use it."),
-        'explanation': (f"Let me put this in simple words. When you meet {point} in real {noun}, ask yourself three "
-                        f"questions: what is it, why does it exist, and what goes wrong without it? If you can answer "
-                        f"those three questions in your own words, you have understood this part."),
-        'example': (f"Look at this example carefully. It shows {point} in a situation you can picture. Ask yourself "
-                    f"what would happen if this were done badly here: the result would be confusing, slow or wrong. "
-                    f"That is exactly why professionals in {noun} pay attention to it."),
-        'why': (f"Remember that employers and clients judge your {noun} work by its results. Getting this right is "
-                f"one of the habits that separates careful professionals from beginners."),
-        'takeaway': (f"If you remember only one thing from this slide, remember this sentence. Write it in your "
-                     f"notebook now, in your own words, next to today's date."),
-        'image': ("Pictures like this help you remember the idea: connect what you see with what we just "
-                  "explained, and try to describe the picture using today's words."),
-        'briefing': (f"By the end of this lecture you should be able to explain today's subject to a classmate, "
-                     f"give a real example, and use it in a small practice piece for {ctx['course_title']}."),
-        'rule': ("Keep this rule in mind for the whole lecture; we will come back to it in the examples and in the "
-                 "assignment."),
-    }
-    for seg in segs:
-        target = seg['target']
-        key = target if target in extra else target.split('-')[0]
-        if key in ('idea',):
-            seg['text'] += (" This is worth writing down, because you will use it again in the practice task "
-                            "and in the quiz.")
-        elif key in ('step',):
-            seg['text'] += (" Do not skip this step: each step prepares the next one, and in real projects this "
-                            "is exactly where beginners lose time.")
-        elif key in ('tool',):
-            seg['text'] += (" Download it only from its official website, install it before the next lecture, "
-                            "and open it once so that you are ready for the practicals.")
-        elif key in ('mistake',):
-            seg['text'] += (" Why is this a problem? Because it hides errors until late, when they cost much more "
-                            "to find and fix.")
-        elif key in ('habit',):
-            seg['text'] += (" Make this a habit from today; small habits like this make your work reliable.")
-        elif key in ('task',):
-            seg['text'] += (" Read this task twice before you start, and plan your answer in a few lines first.")
-        elif key in ('q',):
-            seg['text'] += (" Read every option carefully and rule out the ones you are sure are wrong; do not "
-                            "look at the answer until you have chosen.")
-        elif key in ('kp',):
-            seg['text'] += (" Make sure you can explain this point in your own words and give one example of it.")
-        elif key in ('check', 'obj', 'today', 'chip'):
-            seg['text'] += " Make sure you can explain this in your own words."
-        elif key in extra and extra[key] not in seg['text']:
-            seg['text'] += " " + extra[key]
-            extra[key] = ''  # once per slide
+    """Built-in narration is only a short placeholder until Gemini writes the lecture (the AI is
+    the teacher). It adds nothing generic: just a recap of the slide's own points."""
     recap = [p for p in (slide.get('key_points') or []) if str(p).strip()][:4]
-    closing = []
-    if recap:
-        closing.append("Let us quickly recap this slide. " + " ".join(_sentence(p) for p in recap))
-    closing += [
-        f"Take a moment now. Pause the lecture if you need to, and say the main idea of {title} aloud in one or two "
-        f"sentences. Saying it aloud is one of the fastest ways to check whether you have really understood it.",
-        f"If any part of this slide is not clear yet, note your question down. Asking good questions is part of "
-        f"learning {ctx['course_title']}, and your question will help you in the practice task.",
-        f"Think about how this connects to {ctx.get('main_topic') or ctx['topic']} as a whole, and to what we "
-        f"studied before. Knowledge sticks when it is connected, not when it is memorised in pieces.",
-        f"Finally, imagine you had to teach this slide to a friend tomorrow. Which example would you use, and which "
-        f"words would you choose? Thinking like a teacher is a very good way to learn.",
-    ]
-    last = segs[-1] if segs else None
-    for sentence in closing:
-        if not last or _words(segs) >= BUILTIN_MIN_WORDS:
-            break
-        last['text'] += " " + sentence
+    if segs and recap and slide.get('type') not in ('cover',):
+        segs[-1]['text'] += " To recap: " + " ".join(_sentence(p) for p in recap)
     return segs
+
+
+def _sentence_key(sentence):
+    return re.sub(r'[^a-z0-9]+', ' ', sentence.lower()).strip()
+
+
+def dedupe_lecture(slides):
+    """Removes any sentence already said earlier in the lecture (a lecture never repeats a line).
+    A part keeps at least its first sentence so the pen still has something to mark."""
+    seen = set()
+    for slide in slides:
+        segs = slide.get('narration_segments') or []
+        for seg in segs:
+            sentences = re.split(r'(?<=[.!?])\s+', seg['text'].strip())
+            kept = []
+            for sentence in sentences:
+                key = _sentence_key(sentence)
+                if key and key in seen and len(key.split()) > 3:
+                    continue
+                seen.add(key)
+                kept.append(sentence)
+            seg['text'] = " ".join(kept) if kept else sentences[0]
+        if segs:
+            slide['narration'] = slide['teacher_narration'] = slide['speaker_notes'] =                 " ".join(s['text'] for s in segs)
+            slide['concept_explanation'] = slide['narration']
+    return slides
 
 
 def attach_lecture_narration(slides, ctx):

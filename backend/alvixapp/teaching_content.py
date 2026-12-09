@@ -207,34 +207,41 @@ Use simple English. Stay strictly on this course's subject. Return ONLY JSON:
 # Lecture script: about two minutes of teaching per slide
 # ---------------------------------------------------------------------------
 
-SCRIPT_VERSION = 2          # 2: 320-380 words a slide (lectures of 20+ minutes)
+SCRIPT_VERSION = 3          # 3: whole-lecture outline, no repetition, no stock study advice
 SCRIPT_MIN_WORDS = 220      # shorter answers are not used (asked again once, then built-in narration)
 SPOKEN_WORDS_PER_MINUTE = 150
 SCRIPT_BATCH = 6            # slides per Gemini call; batches run at the same time
 
 
-def _script_prompt(ctx, batch):
+def _script_prompt(ctx, batch, outline=''):
     profile = ctx['profile']
     slides = []
     for slide in batch:
         parts = "\n".join(f'    - target "{seg["target"]}": {seg["text"]}' for seg in slide.get('narration_segments') or [])
         slides.append(f'  Slide {slide["slide_number"]} ({slide.get("type")}): "{slide.get("title", "")}"\n{parts}')
     listed = "\n".join(slides)
-    return f"""You are Inara, a warm and expert university lecturer teaching "{ctx['course_title']}" to students in Pakistan
-({ctx['level']} level, {profile['university']} standard). Today's lecture: "{ctx['topic']}".
-Write what you SAY while each slide is on screen. Each slide is split into parts; each part has a target
-(the element on the slide your pen points at) and its content.
+    return f"""You are Inara, the lecturer of "{ctx['course_title']}" for university students in Pakistan
+({ctx['level']} level, {profile['university']} standard). You are the only teacher: students learn this
+subject from you. Today's lecture: "{ctx['topic']}".
+The whole lecture, slide by slide (other slides are written separately; do not repeat what they cover):
+{outline}
+
+Write what you SAY while each of the slides below is on screen. Each slide is split into parts; each part has a
+target (the element on the slide your pen points at) and its content.
 
 {listed}
 
 Rules:
 - For every slide, keep exactly the same parts in the same order, with the same target values.
-- Expand every part into natural spoken teaching (2-5 sentences): explain the idea in depth, give a concrete
-  example or comparison (local examples welcome: Daraz, JazzCash, Careem, banks, universities), and connect it
-  to the topic. Do not just repeat the slide text.
+- Teach, do not read: expand every part into natural spoken explanation (2-5 sentences) with real substance:
+  definitions, how it works, why it is done that way, a concrete example or comparison (local examples welcome:
+  Daraz, JazzCash, Careem, banks, universities), and how it connects to the rest of the lecture.
+- Make it engaging and impressive: vary how sentences and slides begin, use short stories and vivid comparisons,
+  ask the occasional rhetorical question.
+- Never repeat a sentence, phrase or idea you already used in this lecture. No stock study advice (do not say
+  things like "explain it in your own words", "write it down", "make sure you understand").
 - Each slide must be 320-380 words in total (more than two minutes of speech); never fewer than 300.
 - Speak to students ("you"); never give instructions to a teacher. No markdown, no lists, no emojis.
-- On a quiz slide, explain what each question checks but never reveal the answers.
 Return ONLY JSON: {{"slides": [{{"slide_number": 1, "parts": [{{"target": "title", "text": "..."}}]}}]}}"""
 
 
@@ -261,12 +268,12 @@ def _valid_script(data, batch):
     return out
 
 
-def _script_batch(api_key, ctx, batch):
+def _script_batch(api_key, ctx, batch, outline=''):
     try:
         from google import genai
         client = genai.Client(api_key=api_key)
         response = client.models.generate_content(
-            model=settings.GEMINI_MODEL, contents=_script_prompt(ctx, batch),
+            model=settings.GEMINI_MODEL, contents=_script_prompt(ctx, batch, outline),
             config={'response_mime_type': 'application/json', 'max_output_tokens': 16384})
         text = (response.text or '').strip().strip('`')
         if text.startswith('json'):
@@ -287,6 +294,7 @@ def ai_lecture_script(ctx, slides):
     slides = [s for s in slides if s.get('narration_segments')]
     if not api_key or not slides:
         return {}
+    outline = "\n".join(f"  {s['slide_number']}. {s.get('title', '')}" for s in slides)
     result = {}
     pending = slides
     for _attempt in range(2):  # slides whose answer was too short or did not match: ask once more
@@ -294,7 +302,7 @@ def ai_lecture_script(ctx, slides):
         if not batches:
             break
         with ThreadPoolExecutor(max_workers=len(batches)) as pool:
-            for found in pool.map(lambda b: _script_batch(api_key, ctx, b), batches):
+            for found in pool.map(lambda b: _script_batch(api_key, ctx, b, outline), batches):
                 result.update(found)
         pending = [s for s in slides if s['slide_number'] not in result]
     return result
@@ -356,12 +364,13 @@ def enrich_lesson_deck(lesson_id, use_ai=True):
     from .ppt_service import _audio_path
     lesson = DailyLesson.objects.select_related('course_level__parent_course', 'generated_course').get(pk=lesson_id)
     pdata = lesson.presentation_data
-    if not deck_is_current(pdata):
+    fresh = not deck_is_current(pdata)
+    if fresh:
         pdata = build_topic_deck(lesson)
     if pdata.get('source') == 'uploaded_ppt':
         return False
     ctx = lesson_context(lesson)
-    changed_slides, changed = [], False
+    changed_slides, changed = [], fresh  # a newly built deck is saved even if the AI step fails
     if use_ai and _wants_ai(pdata):
         point_slides = [s for s in pdata['slides_list'] if s.get('point')]
         answer = ai_teaching_content(ctx, [s['point'] for s in point_slides])
@@ -392,6 +401,8 @@ def enrich_lesson_deck(lesson_id, use_ai=True):
             changed = True
     if not changed:
         return False
+    from .lecture_deck import dedupe_lecture
+    dedupe_lecture(pdata['slides_list'])  # a lecture never repeats a sentence
     DailyLesson.objects.filter(pk=lesson.pk).update(presentation_data=pdata)
     for number in set(changed_slides):  # their narration changed: drop the old audio
         try:

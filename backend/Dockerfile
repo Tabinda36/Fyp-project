@@ -38,4 +38,4 @@ ENV PORT=8000
 EXPOSE 8000
 
 # Apply migrations, then serve. Long timeout: AI course generation can take a while.
-CMD ["sh", "-c", "python manage.py migrate --noinput && (python manage.py rebuild_tier_content --stale-only --no-ai &) && exec gunicorn alvix.wsgi:application --bind 0.0.0.0:${PORT} --workers ${GUNICORN_WORKERS:-2} --threads ${GUNICORN_THREADS:-4} --worker-class gthread --preload --timeout ${GUNICORN_TIMEOUT:-300} --access-logfile - --error-logfile -"]
+CMD ["sh", "-c", "python manage.py migrate --noinput && ( (python manage.py rebuild_tier_content --stale-only --no-ai; python manage.py prepare_lectures) & ) && exec gunicorn alvix.wsgi:application --bind 0.0.0.0:${PORT} --workers ${GUNICORN_WORKERS:-2} --threads ${GUNICORN_THREADS:-4} --worker-class gthread --preload --timeout ${GUNICORN_TIMEOUT:-300} --access-logfile - --error-logfile -"]

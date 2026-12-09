@@ -438,7 +438,7 @@ class TeacherPowerPointTests(TestCase):
         self.assertTrue(pictures)
         notes = [s.notes_slide.notes_text_frame.text for s in slides]
         self.assertTrue(any('Here is an example' in n for n in notes))  # the lecture script
-        self.assertTrue(all(len(n.split()) >= 200 for n in notes[:len(notes) - 1]))  # lecture script per slide
+        self.assertTrue(all(n.strip() for n in notes[:len(notes) - 1]))  # each slide's lecture script
         self.assertFalse(any('TEACHER TIP' in n for n in notes))
 
     def test_every_topic_picture_has_a_png_copy(self):
@@ -743,11 +743,11 @@ class ToolsAndLectureScriptTests(TestCase):
             lesson.save()
         slides = lesson.presentation_data['slides_list']
 
-        def fake_batch(api_key, ctx, batch):
-            words = " ".join(['explanation'] * 70)
+        def fake_batch(api_key, ctx, batch, outline=''):
             data = {'slides': [{'slide_number': s['slide_number'],
-                                'parts': [{'target': seg['target'], 'text': f"{seg['text']} {words}"}
-                                          for seg in s['narration_segments']]} for s in batch]}
+                                'parts': [{'target': seg['target'],
+                                           'text': " ".join(f"s{s['slide_number']}p{i}w{k}" for k in range(80)) + "."}
+                                          for i, seg in enumerate(s['narration_segments'])]} for s in batch]}
             return teaching_content._valid_script(data, batch)
         with patch('alvixapp.ai_helpers.get_gemini_api_key', return_value='k'), \
                 patch('alvixapp.teaching_content.ai_teaching_content', return_value=None), \
@@ -927,7 +927,7 @@ class TwentyMinuteLectureTests(TestCase):
             lesson.save()
         calls = {'n': 0}
 
-        def fake_batch(api_key, ctx, batch):
+        def fake_batch(api_key, ctx, batch, outline=''):
             calls['n'] += 1
             # First try: the first slide comes back too short; the retry fixes it.
             data = {'slides': []}
@@ -935,7 +935,8 @@ class TwentyMinuteLectureTests(TestCase):
                 n = 20 if (calls['n'] == 1 and s is batch[0]) else 340
                 per_part = max(1, n // len(s['narration_segments']))
                 data['slides'].append({'slide_number': s['slide_number'], 'parts': [
-                    {'target': seg['target'], 'text': " ".join(['teach'] * per_part)} for seg in s['narration_segments']]})
+                    {'target': seg['target'], 'text': " ".join(f"s{s['slide_number']}p{j}w{k}" for k in range(per_part)) + "."}
+                    for j, seg in enumerate(s['narration_segments'])]})
             return teaching_content._valid_script(data, batch)
         with patch('alvixapp.ai_helpers.get_gemini_api_key', return_value='k'), \
                 patch('alvixapp.teaching_content.ai_teaching_content', return_value=None), \
@@ -951,17 +952,21 @@ class TwentyMinuteLectureTests(TestCase):
 
 
 class LectureLengthWithoutAITests(TestCase):
-    def test_built_in_lecture_is_over_twenty_minutes_in_the_player(self):
+    def test_built_in_placeholder_never_repeats_a_sentence_or_uses_stock_advice(self):
+        import re
         for title in ('AI & Machine Learning', 'Graphical designing'):
             course = make_course(title)
             for day in (1, 6):
                 slides = build_topic_deck(canonical(course, day=day))['slides_list']
-                words = [len(s['narration'].split()) for s in slides]
-                self.assertGreaterEqual(min(words), 200, (title, day))
-                player_seconds = sum(max(12, w / 2.3 + 2) for w in words)  # the player's own estimate
-                self.assertGreater(player_seconds / 60, 20, (title, day))
-                for s in slides:  # still made of the pen's parts
+                seen = set()
+                for s in slides:
                     self.assertEqual(s['narration'], " ".join(p['text'] for p in s['narration_segments']))
+                    self.assertNotIn('in your own words', s['narration'])
+                    for sentence in re.split(r'(?<=[.!?])\s+', s['narration']):
+                        key = re.sub(r'[^a-z0-9]+', ' ', sentence.lower()).strip()
+                        if len(key.split()) > 3:
+                            self.assertNotIn(key, seen, (title, day, s['title']))
+                            seen.add(key)
 
     def test_renamed_ai_parts_are_matched_by_position(self):
         from .teaching_content import _valid_script
@@ -974,12 +979,11 @@ class LectureLengthWithoutAITests(TestCase):
 
 
 class ExplanationPerSlideTests(TestCase):
-    def test_every_slide_has_a_200_word_explanation_in_lecture_and_panel(self):
+    def test_explanation_panel_shows_what_inara_says(self):
         for title in ('AI & Machine Learning', 'Mobile Application Development'):
             course = make_course(title)
             for day in (1, 4, 12):
                 for slide in build_topic_deck(canonical(course, day=day))['slides_list']:
-                    self.assertGreaterEqual(len(slide['narration'].split()), 200, (title, day, slide['title']))
                     self.assertEqual(slide['concept_explanation'], slide['narration'])
 
     def test_important_points_slide_explains_each_point_and_follows_ai_text(self):
@@ -998,3 +1002,48 @@ class ExplanationPerSlideTests(TestCase):
         self.assertEqual([p['point'] for p in slide['explained_points']], ['Heading 0', 'Heading 1', 'Heading 2'])
         self.assertIn('Idea A', slide['explained_points'][0]['detail'])
         self.assertIn('kp-0', [p['target'] for p in slide['narration_segments']])
+
+
+
+class DedupeAndPrepareTests(TestCase):
+    def test_a_lecture_never_repeats_a_sentence(self):
+        from .lecture_deck import dedupe_lecture
+        slides = [
+            {'narration_segments': [{'target': 'title', 'text': 'Welcome to the class. Here is the first idea of today.'}]},
+            {'narration_segments': [{'target': 'title', 'text': 'Here is the first idea of today. A brand new point is here.'}]},
+        ]
+        dedupe_lecture(slides)
+        self.assertEqual(slides[1]['narration'], 'A brand new point is here.')
+        self.assertEqual(slides[1]['concept_explanation'], slides[1]['narration'])
+
+    def test_prepare_lectures_writes_ai_lectures_for_all_tiers(self):
+        from io import StringIO
+        from django.core.management import call_command
+        from . import teaching_content
+        course = make_course('Data Analytics')
+
+        def fake_batch(api_key, ctx, batch, outline=''):
+            self.assertIn('1.', outline)  # Gemini sees the whole lecture outline
+            data = {'slides': [{'slide_number': s['slide_number'], 'parts': [
+                {'target': seg['target'], 'text': " ".join(f"d{ctx['day']}s{s['slide_number']}p{i}w{k}" for k in range(90)) + "."}
+                for i, seg in enumerate(s['narration_segments'])]} for s in batch]}
+            return teaching_content._valid_script(data, batch)
+
+        def fake_content(ctx, points):
+            return {'points': [{'heading': f"Day {ctx['day']} part {i}",
+                                'explanation': f"Explanation of {p} for every student here.",
+                                'key_ideas': [f"Idea {i}"], 'example': f"Example {i}", 'why_it_matters': 'W',
+                                'takeaway': f"T{i}", 'image_query': 'q'} for i, p in enumerate(points)], 'case': None}
+        with patch('alvixapp.ai_helpers.get_gemini_api_key', return_value='k'), \
+                patch('alvixapp.teaching_content.ai_teaching_content', side_effect=fake_content), \
+                patch('alvixapp.teaching_content._script_batch', side_effect=fake_batch):
+            out = StringIO()
+            call_command('prepare_lectures', '--course', 'Data Analytics', stdout=out)
+            self.assertIn('lecture(s) updated', out.getvalue())
+            again = StringIO()
+            call_command('prepare_lectures', '--course', 'Data Analytics', stdout=again)
+        self.assertIn('All lectures are prepared', again.getvalue())
+        for lesson in DailyLesson.objects.filter(course_level__parent_course=course, generated_course__isnull=True):
+            slides = lesson.presentation_data['slides_list']
+            self.assertTrue(all(s.get('script_source') == 'ai' for s in slides), lesson.title)
+            self.assertTrue(all(len(s['narration'].split()) >= 200 for s in slides), lesson.title)

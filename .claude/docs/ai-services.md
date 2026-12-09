@@ -92,3 +92,8 @@ All modules are in `alvixapp/`. SDK: `google-genai` (`genai.Client(api_key=...).
 ## Admin modules = the students' course
 - A tier's modules are built from its real lectures (`deep_curriculum_service.tier_lecture_groups`): one module per topic, in the tier's topic order. A module's lessons are that topic's day lectures, with exactly the titles and days students see. Day lessons link to their module lesson by title. Whenever a tier's lectures change, `create_course_tiers_and_curriculum` regenerates its modules (`write_level_plan` reports changes).
 - `generate_deep_university_curriculum` locks the tier row and always replaces its modules and curriculum slides, never adding to them. Two generations running at once used to leave a second set. Migration `0019` deletes the extra copies already saved, keeping the first module per tier position, and `CURRICULUM_VERSION` 3 rebuilds every tier's modules from its lectures on deploy.
+
+## The AI teaches the whole lecture
+- The built-in narration is only a short placeholder: each slide's own parts plus a recap, with no generic study advice. Gemini (as Inara, the only teacher) writes every slide's 320–380-word explanation. It sees the whole lecture outline and is told never to repeat itself (`SCRIPT_VERSION` 3).
+- `lecture_deck.dedupe_lecture` removes any sentence already said earlier in a lecture, for both built-in and AI text.
+- `manage.py prepare_lectures` prepares every lecture that still needs something (deck, Gemini text and script, pictures), first lectures first. The Docker start command runs it in the background after `rebuild_tier_content --stale-only` on every deploy.
