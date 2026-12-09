@@ -158,9 +158,85 @@ def search_images(query, limit=1):
     return []
 
 
+# Bump when the picture rules change: decks searched under older rules are searched again.
+IMAGES_VERSION = 2
+
+# Words that say nothing about a slide's own point: a picture title sharing only these with the
+# point (e.g. "mobile app") is not a picture of the point.
+_STOP = {'and', 'or', 'the', 'a', 'an', 'of', 'for', 'to', 'in', 'on', 'with', 'how', 'what', 'your',
+         'its', 'their', 'using', 'basics', 'introduction', 'into', 'from', 'vs', 'versus', 'is', 'are'}
+_GENERIC = {'diagram', 'photo', 'image', 'picture', 'illustration', 'example', 'chart', 'screen',
+            'screenshot', 'app', 'apps', 'application', 'applications', 'mobile', 'software', 'system',
+            'systems', 'design', 'development', 'web', 'computer', 'science', 'process', 'basic',
+            'simple', 'data', 'first', 'new', 'good', 'bad', 'real', 'world', 'part', 'parts', 'layer',
+            'layers', 'state', 'model', 'models', 'management', 'analysis', 'security', 'cyber',
+            'artificial', 'intelligence', 'graphic', 'architecture', 'pattern', 'patterns', 'logo',
+            'view', 'views', 'setting', 'running', 'working', 'making', 'building', 'common', 'key'}
+_TECHNICAL = {'cs', 'software_design', 'web', 'mobile', 'ai', 'data', 'security'}
+
+
+def _words(text):
+    """Lower-case words of a text, also splitting CamelCase file names ("MVVMPattern")."""
+    text = re.sub(r'([a-z])([A-Z])', r'\1 \2', str(text or ''))
+    text = re.sub(r'([A-Z]+)([A-Z][a-z])', r'\1 \2', text)
+    return [w.lower() for w in re.findall(r"[A-Za-z0-9+#]+", text)]
+
+
+def key_terms(slide, course_title):
+    """The words that make a picture about this slide's point (not just about the subject)."""
+    hint_words = set(_words(DOMAIN_HINTS.values())) | set(_words(course_title))
+    text = " ".join(str(x or '') for x in (slide.get('point') or slide.get('company_context') or slide.get('title'),
+                                           (slide.get('teaching') or {}).get('image_query')))
+    return {w for w in _words(text)
+            if len(w) >= 3 and w not in _STOP and w not in _GENERIC and w not in hint_words}
+
+
+def is_relevant(picture, terms):
+    """True when the picture's title shares a meaningful word (or its stem) with the point."""
+    if not terms:
+        return False
+    title = set(_words(picture.get('title')))
+    for word in title:
+        for term in terms:
+            if word == term or (len(word) >= 5 and len(term) >= 5 and word[:5] == term[:5]):
+                return True
+    return False
+
+
+def candidate_queries(slide, course_title):
+    """Search phrases from most to least specific: Gemini's phrase, the point with the subject,
+    and for technical subjects the point's main words as a diagram. Never the subject alone:
+    that finds pictures of the subject, not of the point."""
+    from .tier_curriculum import course_domain
+    domain = course_domain(course_title)
+    text = slide.get('point') or slide.get('company_context') or slide.get('title') or ''
+    words = [w for w in re.findall(r"[A-Za-z0-9+#]+", text) if w.lower() not in _STOP]
+    queries = [(slide.get('teaching') or {}).get('image_query'), image_query(text, course_title)]
+    if domain in _TECHNICAL or domain is None:
+        queries.append(" ".join(words[:3] + ['diagram']))
+    queries.append(" ".join(words[:3]))
+    seen, out = set(), []
+    for q in queries:
+        q = re.sub(r'\s+', ' ', str(q or '')).strip()
+        if q and q.lower() not in seen:
+            seen.add(q.lower())
+            out.append(q)
+    return out
+
+
+def reset_web_images(slides):
+    """Puts back each slide's own drawn illustration (before searching again)."""
+    for slide in slides:
+        if slide.pop('web_image', None) and slide.get('drawn_image'):
+            slide['image_url'], slide['image_alt'] = slide['drawn_image']
+        slide.pop('image_credit', None)
+
+
 def attach_web_images(slides, course_title, used=None):
-    """Gives every key-point slide (and the case slide) a real picture of its topic.
-    Pictures already used in the lesson are skipped. Returns how many slides got one."""
+    """Gives each key-point slide (and the case slide) a real picture OF ITS POINT: the picture's
+    title must share a meaningful word with the point. When no such picture exists, the slide
+    keeps its drawn topic illustration. Pictures are never repeated in a lesson.
+    Returns how many slides got one."""
     used = set(used or ())
     count = 0
     for slide in slides:
@@ -169,14 +245,18 @@ def attach_web_images(slides, course_title, used=None):
             continue
         if not slide.get('point') and slide.get('type') != 'case_study':
             continue
+        terms = key_terms(slide, course_title)
         picture = None
         for query in candidate_queries(slide, course_title):
-            picture = next((p for p in search_images(query, limit=3) if p['url'] not in used), None)
+            picture = next((p for p in search_images(query, limit=8)
+                            if p['url'] not in used and is_relevant(p, terms)), None)
             if picture:
                 break
         if not picture:
             continue
         used.add(picture['url'])
+        if slide.get('image_url') and not slide.get('drawn_image'):
+            slide['drawn_image'] = [slide['image_url'], slide.get('image_alt', '')]
         slide['web_image'] = picture
         slide['image_url'] = picture['url']
         slide['image_alt'] = picture['title'] or slide.get('title', '')
@@ -184,28 +264,6 @@ def attach_web_images(slides, course_title, used=None):
                                                          picture['provider']) if x)
         count += 1
     return count
-
-
-_STOP = {'and', 'or', 'the', 'a', 'an', 'of', 'for', 'to', 'in', 'on', 'with', 'how', 'what', 'your',
-         'its', 'their', 'using', 'basics', 'introduction'}
-
-
-def candidate_queries(slide, course_title):
-    """Search phrases from most to least specific: Gemini's phrase, the point with the subject,
-    the point's main words with the subject, then the subject alone."""
-    from .tier_curriculum import course_domain
-    hint = DOMAIN_HINTS.get(course_domain(course_title)) or course_title
-    text = slide.get('point') or slide.get('company_context') or slide.get('title') or ''
-    words = [w for w in re.findall(r"[A-Za-z0-9+#]+", text) if w.lower() not in _STOP]
-    queries = [(slide.get('teaching') or {}).get('image_query'), image_query(text, course_title),
-               " ".join(words[:3] + [hint]), hint]
-    seen, out = set(), []
-    for q in queries:
-        q = re.sub(r'\s+', ' ', str(q or '')).strip()
-        if q and q.lower() not in seen:
-            seen.add(q.lower())
-            out.append(q)
-    return out
 
 
 def cached_image_bytes(url):

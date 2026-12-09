@@ -883,8 +883,8 @@ class LecturePlayer {
         const GOLD = '#D4AF37';
         const figure = (maxH = 220) => (imageUrl ? `
             <figure data-pen="image" data-pen-style="circle" class="m-0 d-flex flex-column align-items-center justify-content-center rounded-4 p-2" style="background:#F3F8F5;border:1px solid #CFE3D8;">
-                <img src="${imageUrl}" alt="${imageAlt}" class="img-fluid rounded-3" style="max-height:${maxH}px;object-fit:contain;">
-                <figcaption class="small text-muted mt-1 text-center">${imageAlt}${slide.image_credit ? `<div style="font-size:.65rem;opacity:.8;">Image: ${slide.image_credit}</div>` : ''}</figcaption>
+                <img src="${imageUrl}" alt="${imageAlt}" title="${slide.image_credit ? `Image: ${slide.image_credit}` : imageAlt}" class="img-fluid rounded-3" style="max-height:${maxH}px;object-fit:contain;">
+                <figcaption class="small text-muted mt-1 text-center">${imageAlt}</figcaption>
             </figure>` : '');
         const card = (icon, label, text, bg, accent, fill = false, pen = '') => (text ? `
             <div ${pen ? `data-pen="${pen}"` : ''} class="rounded-3 py-2 px-3${fill ? ' h-100' : ''}" style="background:${bg};border-left:4px solid ${accent};">

@@ -541,6 +541,8 @@ class WebImageTests(TestCase):
             page = dict(self.WIKIMEDIA_ANSWER['query']['pages']['1'])
             info = dict(page['imageinfo'][0], thumburl=f"https://upload.wikimedia.org/thumb/p{counter['n']}.png")
             page['imageinfo'] = [info]
+            # A picture whose title matches what was searched (so it is about the point).
+            page['title'] = 'File:' + params['gsrsearch'].split(' filetype:')[0] + '.png'
             return {'query': {'pages': {'1': page}}}
         get, calls = self.fake_get(answers)
         with no_gemini(), patch.object(image_search, 'search_images', wraps=image_search.search_images), \
@@ -573,8 +575,8 @@ class WebImageTests(TestCase):
         slide = {'point': 'Separating UI, state and data layers', 'teaching': {'image_query': 'MVVM diagram'}}
         queries = candidate_queries(slide, 'Mobile Application Development')
         self.assertEqual(queries[0], 'MVVM diagram')
-        self.assertEqual(queries[-1], 'mobile app')
-        self.assertIn('Separating UI state mobile app', queries)
+        self.assertIn('Separating UI state diagram', queries)
+        self.assertNotIn('mobile app', queries)
 
     def test_powerpoint_uses_the_web_picture(self):
         import io as _io
@@ -597,3 +599,100 @@ class WebImageTests(TestCase):
         texts = [sh.text_frame.text for sl in prs.slides for sh in sl.shapes if sh.has_text_frame]
         self.assertTrue(any('CC BY 4.0' in t for t in texts))
         self.assertTrue(any(sh.shape_type == 13 for sl in prs.slides for sh in sl.shapes))
+
+
+class PictureRelevanceTests(TestCase):
+    def test_pictures_must_be_about_the_point(self):
+        from .image_search import is_relevant, key_terms
+        slide = {'point': 'View models and observable state', 'teaching': {'image_query': 'MVVM architecture diagram'}}
+        terms = key_terms(slide, 'Mobile Application Development')
+        self.assertFalse(is_relevant({'title': 'Wikipedia mobile app on three phones'}, terms))
+        self.assertFalse(is_relevant({'title': 'Commons app error dialog'}, terms))
+        self.assertTrue(is_relevant({'title': 'MVVMPattern'}, terms))
+        self.assertFalse(is_relevant({'title': 'View of Lahore'}, terms))
+
+    def test_never_searches_the_subject_alone(self):
+        from .image_search import candidate_queries
+        queries = candidate_queries({'point': 'Separating UI, state and data layers'}, 'Mobile Application Development')
+        self.assertNotIn('mobile app', queries)
+
+    def test_old_pictures_and_old_ai_text_are_redone(self):
+        from .image_search import IMAGES_VERSION
+        from .teaching_content import TEACHING_SCHEMA, enrich_lesson_deck, needs_enrichment
+        lesson = canonical(make_course('Graphical designing'))
+        with no_gemini():
+            deck = build_topic_deck(lesson)
+        point = next(s for s in deck['slides_list'] if s.get('point'))
+        drawn = point['image_url']
+        point.update({'web_image': {'url': 'https://x/phone.png'}, 'image_url': 'https://x/phone.png',
+                      'drawn_image': [drawn, 'Page layout grid'], 'image_credit': 'Someone'})
+        deck.update({'teaching_source': 'ai', 'images_searched': True})  # schema 1, images version 1
+        lesson.presentation_data = deck
+        lesson.save()
+        with patch('alvixapp.ai_helpers.get_gemini_api_key', return_value='k'):
+            self.assertTrue(needs_enrichment(deck))
+        answer = {'points': [{'explanation': f'A clear explanation of {s["point"]} for every student here.',
+                              'key_ideas': ['One', 'Two', 'Three'], 'example': 'E', 'why_it_matters': 'W',
+                              'takeaway': 'T', 'image_query': 'q'}
+                             for s in deck['slides_list'] if s.get('point')], 'case': None}
+        with patch('alvixapp.teaching_content.ai_teaching_content', return_value=answer):
+            self.assertTrue(enrich_lesson_deck(lesson.pk))
+        lesson.refresh_from_db()
+        pdata = lesson.presentation_data
+        self.assertEqual(pdata['teaching_schema'], TEACHING_SCHEMA)
+        self.assertEqual(pdata['images_version'], IMAGES_VERSION)
+        point = next(s for s in pdata['slides_list'] if s.get('point'))
+        self.assertEqual(point['image_url'], drawn)  # the unrelated phone picture is gone
+        self.assertNotIn('image_credit', point)
+        self.assertEqual(point['teaching']['key_ideas'], ['One', 'Two', 'Three'])
+
+
+class TeachingPowerPointLayoutTests(TestCase):
+    def build(self, title, mutate=None):
+        from pptx import Presentation
+        from .ppt_generator import generate_lesson_ppt_bytes
+        lesson = canonical(make_course(title))
+        with no_gemini():
+            lesson.presentation_data = build_topic_deck(lesson)
+        if mutate:
+            mutate(lesson.presentation_data)
+        lesson.save()
+        with no_gemini(), patch('alvixapp.ppt_generator.ensure_lesson_audios', side_effect=lambda l, d, force=False: d):
+            return Presentation(generate_lesson_ppt_bytes(lesson)), lesson
+
+    def test_every_box_stays_inside_the_slide_and_above_the_footer(self):
+        prs, lesson = self.build('Mobile Application Development')
+        self.assertEqual(len(prs.slides), len(lesson.presentation_data['slides_list']))
+        for number, slide in enumerate(prs.slides, start=1):
+            for shape in slide.shapes:
+                bottom = (shape.top + shape.height) / 914400
+                right = (shape.left + shape.width) / 914400
+                self.assertLessEqual(right, 13.34, (number, shape.name))
+                if shape.top / 914400 < 6.9 and shape.height / 914400 < 7.4:  # not the footer or a background
+                    self.assertLessEqual(bottom, 6.95, (number, shape.name, bottom))
+
+    def test_no_empty_cards(self):
+        def strip_why(pdata):
+            for s in pdata['slides_list']:
+                if s.get('teaching'):
+                    s['teaching']['why_it_matters'] = ''
+                    s['teaching']['key_ideas'] = []
+        prs, _ = self.build('Mobile Application Development', strip_why)
+        for slide in prs.slides:
+            texts = [sh.text_frame.text for sh in slide.shapes if sh.has_text_frame]
+            self.assertFalse(any(t.strip().upper() == 'WHY IT MATTERS' for t in texts))
+
+    def test_web_picture_credits_go_to_a_last_slide(self):
+        def add_web_picture(pdata):
+            for s in pdata['slides_list']:
+                if s.get('point'):
+                    s['image_credit'] = 'Ugaya40 · CC BY-SA 3.0 · Wikimedia Commons'
+                    s['web_image'] = {'url': 'https://upload.wikimedia.org/x.png', 'source': 'https://commons.wikimedia.org/x'}
+        prs, lesson = self.build('Mobile Application Development', add_web_picture)
+        last = prs.slides[len(prs.slides) - 1]
+        text = " ".join(sh.text_frame.text for sh in last.shapes if sh.has_text_frame)
+        self.assertIn('Image credits', text)
+        self.assertIn('CC BY-SA 3.0', text)
+        for slide in list(prs.slides)[:-1]:
+            body = " ".join(sh.text_frame.text for sh in slide.shapes if sh.has_text_frame)
+            self.assertNotIn('Ugaya40', body)

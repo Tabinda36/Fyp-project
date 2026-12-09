@@ -330,7 +330,7 @@ def _focus_from_content(content):
 def _overview_from_content(content):
     for para in re.findall(r'<p[^>]*>(.*?)</p>', content or '', flags=re.I | re.S):
         text = re.sub(r'\s+', ' ', _plain(para))
-        if len(text) > 40:
+        if len(text) > 40 and not text.lower().startswith('topic:'):
             return text
     return ''
 

@@ -210,8 +210,19 @@ def needs_enrichment(pdata):
     from .ai_helpers import get_gemini_api_key
     if not isinstance(pdata, dict) or not pdata.get('slides_list') or pdata.get('source') == 'uploaded_ppt':
         return False
-    wants_ai = pdata.get('teaching_source') == 'built-in' and bool(get_gemini_api_key())
-    return wants_ai or not pdata.get('images_searched')
+    from .image_search import IMAGES_VERSION
+    wants_ai = _wants_ai(pdata) and bool(get_gemini_api_key())
+    return wants_ai or pdata.get('images_version', 0) < IMAGES_VERSION
+
+
+# Version of the AI slide content format (2: key ideas and "why it matters", no teacher tips).
+TEACHING_SCHEMA = 2
+
+
+def _wants_ai(pdata):
+    """Built-in text, or AI text written in an older format (e.g. without key ideas)."""
+    return pdata.get('teaching_source') == 'built-in' or (
+        pdata.get('teaching_source') == 'ai' and pdata.get('teaching_schema', 1) < TEACHING_SCHEMA)
 
 
 def enrich_lesson_deck(lesson_id, use_ai=True):
@@ -229,21 +240,26 @@ def enrich_lesson_deck(lesson_id, use_ai=True):
         return False
     ctx = lesson_context(lesson)
     changed_slides, changed = [], False
-    if use_ai and pdata.get('teaching_source') == 'built-in':
+    if use_ai and _wants_ai(pdata):
         point_slides = [s for s in pdata['slides_list'] if s.get('point')]
         answer = ai_teaching_content(ctx, [s['point'] for s in point_slides])
         if answer:
             changed_slides += apply_teaching_content(pdata, answer, ctx)
             pdata['teaching_source'] = 'ai'
+            pdata['teaching_schema'] = TEACHING_SCHEMA
             changed = True
-    if not pdata.get('images_searched'):
+    from .image_search import IMAGES_VERSION, reset_web_images
+    if pdata.get('images_version', 0) < IMAGES_VERSION:
         before = {s.get('slide_number'): s.get('image_url') for s in pdata['slides_list']}
-        if attach_web_images(pdata['slides_list'], ctx['course_title']):
+        reset_web_images(pdata['slides_list'])  # pictures found under older, looser rules
+        attach_web_images(pdata['slides_list'], ctx['course_title'])
+        updated = [s for s in pdata['slides_list'] if s.get('image_url') != before.get(s.get('slide_number'))]
+        if updated:
             from .lecture_deck import attach_lecture_narration
-            updated = [s for s in pdata['slides_list'] if s.get('image_url') != before.get(s.get('slide_number'))]
             attach_lecture_narration(updated, ctx)  # the spoken line about the picture
             changed_slides += [s.get('slide_number') for s in updated]
         pdata['images_searched'] = True
+        pdata['images_version'] = IMAGES_VERSION
         changed = True
     if not changed:
         return False

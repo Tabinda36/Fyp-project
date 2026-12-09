@@ -73,3 +73,8 @@ All modules are in `alvixapp/`. SDK: `google-genai` (`genai.Client(api_key=...).
   - `images_searched` makes sure each deck is searched only once. If nothing is found, the slide keeps its topic illustration.
 - Slides contain no instructions to the teacher. Point slides show an explanation, key ideas (from AI), an example, why it matters or a mistake to avoid, something to remember, and the picture.
 - Tests never use the network: `search_images` returns nothing while tests run, unless a test sets `allow_in_tests` and replaces `requests.get`.
+
+## Picture relevance and the teaching PowerPoint
+- A web picture is accepted only when its title shares a meaningful word, or word stem, with the slide's point or Gemini's search phrase (`key_terms`, `is_relevant`). Generic subject words such as "mobile", "app" or "view" don't count, and the subject is never searched on its own. If nothing relevant is found, the slide keeps its drawn illustration. `IMAGES_VERSION` (now 2) triggers a fresh search for decks searched under older rules: `reset_web_images` puts the drawn pictures back first.
+- `TEACHING_SCHEMA` (now 2): AI text written in an older format, without key ideas or "why it matters", is generated again.
+- `ppt_teaching.py` holds the PowerPoint layouts for topic decks, one per slide type. Boxes are sized to their text (`text_height`), sparse slides fill the page, and empty cards are never drawn. Web picture credits go on a final "Image credits" slide, not on the slide face. In the player, the credit appears as the picture's hover tooltip.

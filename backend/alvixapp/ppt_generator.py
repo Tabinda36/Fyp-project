@@ -1535,6 +1535,18 @@ def build_lesson_presentation(data, lesson):
     lesson_title = lesson.title
 
     slides_list = data.get("slides_list", [])
+    if slides_list and any(x.get("layout") == "teaching" for x in slides_list):
+        # Decks built from the lesson's topic: their own layouts, sized to the text.
+        from .lecture_deck import lesson_topic_name
+        from .ppt_teaching import render_image_credits, render_teaching_slide
+        topic = lesson_topic_name(lesson_title)
+        for s in slides_list:
+            render_teaching_slide(prs, blank_layout, s, day_num, topic)
+            notes = _teacher_notes(s)
+            if notes:
+                prs.slides[-1].notes_slide.notes_text_frame.text = notes
+        render_image_credits(prs, blank_layout, slides_list, day_num, topic)
+        return prs
     if slides_list:
         is_topic_deck = (data.get("source") == "topic_bullet_deck")
         for idx, s in enumerate(slides_list, start=1):
