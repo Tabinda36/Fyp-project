@@ -177,10 +177,17 @@ Today's lecture: "{ctx['topic']}" (part of the topic "{ctx.get('main_topic') or 
 The lecture has these parts, one slide each:
 {listed}
 
+Teach it the way the best AI tutor explains a topic. The parts are, in order:
+  1. Definition and key points: a precise definition, then the key points.
+  2. How it works: the mechanism or process, step by step.
+  3. Types: the main types / kinds / approaches, each named and briefly described in key_ideas
+     (if the subject has no natural types, give its main variations or approaches).
+  4. Real-world examples: concrete, named examples of it in use and what they show.
 For EACH part, in the same order, write slide content for students (not instructions for the teacher):
 - heading: a specific slide heading for this part of today's lecture (max 8 words, no "What/How" filler).
-- explanation: 2-3 clear, accurate sentences that teach this part itself (definitions, how it works).
-- key_ideas: 3-4 important points a student should note down (max 12 words each).
+- explanation: 2-4 clear, accurate sentences that teach this part itself.
+- key_ideas: 3-5 important points a student should note down (max 14 words each); for "Types", one per type
+  ("Type name: what it is").
 - example: one concrete, realistic example (a named app, product, company or everyday situation, ideally familiar in Pakistan) showing the point.
 - why_it_matters: one sentence on why this matters in real work.
 - takeaway: one short sentence to remember.
@@ -207,7 +214,7 @@ Use simple English. Stay strictly on this course's subject. Return ONLY JSON:
 # Lecture script: about two minutes of teaching per slide
 # ---------------------------------------------------------------------------
 
-SCRIPT_VERSION = 3          # 3: whole-lecture outline, no repetition, no stock study advice
+SCRIPT_VERSION = 4          # 4: definition, how it works, types, examples (like an AI tutor)
 SCRIPT_MIN_WORDS = 220      # shorter answers are not used (asked again once, then built-in narration)
 SPOKEN_WORDS_PER_MINUTE = 150
 SCRIPT_BATCH = 6            # slides per Gemini call; batches run at the same time
@@ -233,9 +240,9 @@ target (the element on the slide your pen points at) and its content.
 
 Rules:
 - For every slide, keep exactly the same parts in the same order, with the same target values.
-- Teach, do not read: expand every part into natural spoken explanation (2-5 sentences) with real substance:
-  definitions, how it works, why it is done that way, a concrete example or comparison (local examples welcome:
-  Daraz, JazzCash, Careem, banks, universities), and how it connects to the rest of the lecture.
+- Teach, do not read, like the best AI tutor explaining a topic: give the definition, the key points, how it
+  works, the types, and concrete examples, with real substance (why it is done that way, comparisons, local
+  examples such as Daraz, JazzCash, Careem, banks, universities), and connect it to the rest of the lecture.
 - Make it engaging and impressive: vary how sentences and slides begin, use short stories and vivid comparisons,
   ask the occasional rhetorical question.
 - Never repeat a sentence, phrase or idea you already used in this lecture. No stock study advice (do not say
@@ -346,7 +353,7 @@ def needs_enrichment(pdata):
 
 
 # Version of the AI slide content format (2: key ideas and "why it matters", no teacher tips).
-TEACHING_SCHEMA = 2
+TEACHING_SCHEMA = 3
 
 
 def _wants_ai(pdata):

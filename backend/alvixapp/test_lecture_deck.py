@@ -88,7 +88,7 @@ class LessonPlanTests(TestCase):
         self.assertEqual(len(set(covers)), 3, covers)
         for deck in decks:
             points = [s for s in deck['slides_list'] if s.get('point')]
-            self.assertEqual(len(points), 3)
+            self.assertEqual(len(points), 4)  # definition, how it works, types, examples
             self.assertTrue(all(deck['slides_list'][0]['title'].lower()[:10] in p['point'].lower() for p in points))
 
 
@@ -991,7 +991,7 @@ class ExplanationPerSlideTests(TestCase):
         lesson = canonical(make_course('Data Analytics'), day=2)
         deck = build_topic_deck(lesson)
         slide = next(s for s in deck['slides_list'] if s.get('explained_points'))
-        self.assertEqual(len(slide['explained_points']), 3)
+        self.assertEqual(len(slide['explained_points']), 4)
         self.assertTrue(all(p['point'] and p['detail'] for p in slide['explained_points']))
         points = [s for s in deck['slides_list'] if s.get('point')]
         answer = {'points': [{'heading': f'Heading {i}', 'explanation': 'A long enough explanation of this part for students.',
@@ -999,7 +999,7 @@ class ExplanationPerSlideTests(TestCase):
                               'takeaway': 'T', 'image_query': 'q'} for i, _ in enumerate(points)], 'case': None}
         apply_teaching_content(deck, answer, lesson_context(lesson))
         slide = next(s for s in deck['slides_list'] if s.get('explained_points'))
-        self.assertEqual([p['point'] for p in slide['explained_points']], ['Heading 0', 'Heading 1', 'Heading 2'])
+        self.assertEqual([p['point'] for p in slide['explained_points']], ['Heading 0', 'Heading 1', 'Heading 2', 'Heading 3'])
         self.assertIn('Idea A', slide['explained_points'][0]['detail'])
         self.assertIn('kp-0', [p['target'] for p in slide['narration_segments']])
 
@@ -1047,3 +1047,35 @@ class DedupeAndPrepareTests(TestCase):
             slides = lesson.presentation_data['slides_list']
             self.assertTrue(all(s.get('script_source') == 'ai' for s in slides), lesson.title)
             self.assertTrue(all(len(s['narration'].split()) >= 200 for s in slides), lesson.title)
+
+
+
+class TutorStructureTests(TestCase):
+    def test_every_lecture_has_definition_how_it_works_types_and_examples(self):
+        lesson = canonical(make_course('Mobile Application Development'), day=2)
+        titles = [s['title'] for s in build_topic_deck(lesson)['slides_list'] if s.get('point')]
+        self.assertEqual(len(titles), 4)
+        self.assertIn('Definition and key points', titles[0])
+        self.assertIn('works', titles[1])
+        self.assertIn('Types of', titles[2])
+        self.assertIn('examples', titles[3])
+
+    def test_gemini_is_asked_to_teach_like_a_tutor(self):
+        from . import teaching_content
+        from .lecture_deck import lesson_context
+        captured = {}
+
+        class FakeModels:
+            def generate_content(self, model, contents, config):
+                captured['prompt'] = contents
+                raise RuntimeError('offline')
+
+        class FakeClient:
+            def __init__(self, **kwargs):
+                self.models = FakeModels()
+        lesson = canonical(make_course('Data Analytics'))
+        ctx = lesson_context(lesson)
+        with patch('alvixapp.ai_helpers.get_gemini_api_key', return_value='k'), patch('google.genai.Client', FakeClient):
+            teaching_content.ai_teaching_content(ctx, ctx['focus'])
+        for words in ('Definition and key points', 'How it works', 'Types', 'Real-world examples'):
+            self.assertIn(words, captured['prompt'])

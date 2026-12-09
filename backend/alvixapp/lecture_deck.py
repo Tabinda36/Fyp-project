@@ -23,7 +23,7 @@ from .tier_curriculum import course_domain, tier_profile
 
 # Bump when the deck layout or wording changes: saved decks with an older version are rebuilt
 # (decks made from an uploaded PowerPoint never are).
-DECK_VERSION = 9
+DECK_VERSION = 10
 MIN_SLIDES = 10
 # Placeholder material written by the backup curriculum builder (deep_curriculum_service).
 TEMPLATE_CODE_TITLE = "Production Implementation Blueprint"
@@ -269,14 +269,15 @@ def plan_lectures(content_topics, total_days):
 def _cover_points(focus, lecture):
     """The cover's "Today we learn" chips: short, without repeating the lecture's name."""
     if focus == lecture_aspects(lecture):
-        return ["The idea", "How it works", "In practice"]
+        return ["Definition & key points", "How it works", "Types", "Examples"]
     return list(focus[:3])
 
 
 def lecture_aspects(lecture):
     """The three parts every lecture teaches about its subject (Gemini later gives each part a
     specific heading and content)."""
-    return [f"Understanding {lecture}", f"{lecture}: how it works", f"{lecture} in practice"]
+    return [f"What is {lecture}? Definition and key points", f"How {lecture} works",
+            f"Types of {lecture}", f"{lecture}: real-world examples"]
 
 
 def _options(correct, wrong, seed):
@@ -605,7 +606,8 @@ def build_topic_deck(lesson, base_data=None):
             'badge': f"KEY POINT {idx} OF {len(focus)}",
             'title': point,
             'point': point,
-            'watch_out': guide['mistakes'][(idx - 1) % len(guide['mistakes'])],
+            # One different mistake per slide; never the same warning twice in a lecture.
+            'watch_out': guide['mistakes'][idx - 1] if idx <= len(guide['mistakes']) else '',
         }
         _set_point_teaching(slide, fallback_point_content(point, idx - 1, ctx))
         slides.append(slide)

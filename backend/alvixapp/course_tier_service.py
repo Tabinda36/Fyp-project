@@ -22,7 +22,7 @@ from .ppt_generator import enrich_lecture_with_narrations
 
 # Bump when the rules that build tier content change: tiers built by an older version are rebuilt
 # (see `rebuild_tier_content --stale-only`, run in the background on every deploy).
-CURRICULUM_VERSION = 3
+CURRICULUM_VERSION = 4
 
 logger = logging.getLogger(__name__)
 
