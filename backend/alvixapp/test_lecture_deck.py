@@ -109,7 +109,9 @@ class DeckContentTests(TestCase):
             points = [x for x in slides if x.get('point')]
             self.assertTrue(points, title)
             self.assertTrue(all(lecture in x['point'] for x in points), (title, lecture))
-            self.assertTrue(any(s['type'] == 'quiz' for s in slides), title)
+            # Assignment and quiz are separate options of the course, not lecture slides.
+            self.assertFalse([s for s in slides if s['type'] in ('quiz', 'assignment')], title)
+            self.assertTrue(any(s.get('explained_points') for s in slides), title)
             self.assertEqual([s['slide_number'] for s in slides], list(range(1, len(slides) + 1)))
             if title != 'Data Structures & Algorithms':
                 text = " ".join(all_text(s) for s in slides)
@@ -436,7 +438,7 @@ class TeacherPowerPointTests(TestCase):
         self.assertTrue(pictures)
         notes = [s.notes_slide.notes_text_frame.text for s in slides]
         self.assertTrue(any('Here is an example' in n for n in notes))  # the lecture script
-        self.assertTrue(any('Q1 answer' in n for n in notes))
+        self.assertTrue(all(len(n.split()) >= 200 for n in notes[:len(notes) - 1]))  # lecture script per slide
         self.assertFalse(any('TEACHER TIP' in n for n in notes))
 
     def test_every_topic_picture_has_a_png_copy(self):
@@ -968,3 +970,31 @@ class LectureLengthWithoutAITests(TestCase):
         got = _valid_script({'slides': [{'slide_number': 4, 'parts': [
             {'target': 'heading', 'text': 'word ' * 150}, {'target': 'body', 'text': 'word ' * 150}]}]}, batch)
         self.assertEqual([p['target'] for p in got[4]], ['title', 'explanation'])
+
+
+
+class ExplanationPerSlideTests(TestCase):
+    def test_every_slide_has_a_200_word_explanation_in_lecture_and_panel(self):
+        for title in ('AI & Machine Learning', 'Mobile Application Development'):
+            course = make_course(title)
+            for day in (1, 4, 12):
+                for slide in build_topic_deck(canonical(course, day=day))['slides_list']:
+                    self.assertGreaterEqual(len(slide['narration'].split()), 200, (title, day, slide['title']))
+                    self.assertEqual(slide['concept_explanation'], slide['narration'])
+
+    def test_important_points_slide_explains_each_point_and_follows_ai_text(self):
+        from .lecture_deck import apply_teaching_content, lesson_context
+        lesson = canonical(make_course('Data Analytics'), day=2)
+        deck = build_topic_deck(lesson)
+        slide = next(s for s in deck['slides_list'] if s.get('explained_points'))
+        self.assertEqual(len(slide['explained_points']), 3)
+        self.assertTrue(all(p['point'] and p['detail'] for p in slide['explained_points']))
+        points = [s for s in deck['slides_list'] if s.get('point')]
+        answer = {'points': [{'heading': f'Heading {i}', 'explanation': 'A long enough explanation of this part for students.',
+                              'key_ideas': ['Idea A', 'Idea B'], 'example': 'E', 'why_it_matters': 'W',
+                              'takeaway': 'T', 'image_query': 'q'} for i, _ in enumerate(points)], 'case': None}
+        apply_teaching_content(deck, answer, lesson_context(lesson))
+        slide = next(s for s in deck['slides_list'] if s.get('explained_points'))
+        self.assertEqual([p['point'] for p in slide['explained_points']], ['Heading 0', 'Heading 1', 'Heading 2'])
+        self.assertIn('Idea A', slide['explained_points'][0]['detail'])
+        self.assertIn('kp-0', [p['target'] for p in slide['narration_segments']])

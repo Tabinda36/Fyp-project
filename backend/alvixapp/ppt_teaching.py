@@ -452,6 +452,36 @@ def _tools(prs, layout, s, day, topic):
     return slide
 
 
+def _explained(prs, layout, s, day, topic):
+    """The lecture's important points, each with a short explanation."""
+    slide = prs.slides.add_slide(layout)
+    header(slide, s.get('badge'), s.get('title'))
+    footer(slide, day, topic)
+    items = s.get('explained_points') or []
+    width = RIGHT - LEFT
+    for size in (14, 13, 12, 11):
+        heights = [text_height(i.get('point', ''), width - 1.0, size + 1) + text_height(i.get('detail', ''), width - 1.0, size)
+                   + 0.35 for i in items]
+        if TOP + sum(heights) + 0.12 * len(items) <= BOTTOM:
+            break
+    y = TOP
+    for n, (item, h) in enumerate(zip(items, heights), start=1):
+        _box(slide, LEFT, y, width, h, fill=WHITE, line=LINE)
+        _box(slide, LEFT + 0.15, y + 0.15, 0.45, 0.45, fill=GREEN, shape=MSO_SHAPE.OVAL)
+        num = slide.shapes.add_textbox(Inches(LEFT + 0.15), Inches(y + 0.15), Inches(0.45), Inches(0.45))
+        num.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+        para = num.text_frame.paragraphs[0]
+        para.text = str(n)
+        para.font.size = Pt(14)
+        para.font.bold = True
+        para.font.color.rgb = GOLD
+        para.alignment = PP_ALIGN.CENTER
+        _text(slide, LEFT + 0.8, y + 0.15, width - 1.0,
+              [(item.get('point', ''), size + 1, GREEN, True), (item.get('detail', ''), size, INK, False)])
+        y += h + 0.12
+    return slide
+
+
 def _generic(prs, layout, s, day, topic):
     slide = prs.slides.add_slide(layout)
     header(slide, s.get('badge'), s.get('title'))
@@ -470,6 +500,8 @@ def render_teaching_slide(prs, layout, s, day, topic):
         return _tools(prs, layout, s, day, topic)
     if s.get('teaching'):
         return _point(prs, layout, s, day, topic)
+    if s.get('explained_points'):
+        return _explained(prs, layout, s, day, topic)
     if s.get('today_points') or s.get('other_points'):
         return _topic_map(prs, layout, s, day, topic)
     if s.get('visual_steps'):

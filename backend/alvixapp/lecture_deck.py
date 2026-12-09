@@ -23,7 +23,7 @@ from .tier_curriculum import course_domain, tier_profile
 
 # Bump when the deck layout or wording changes: saved decks with an older version are rebuilt
 # (decks made from an uploaded PowerPoint never are).
-DECK_VERSION = 7
+DECK_VERSION = 8
 MIN_SLIDES = 10
 # Placeholder material written by the backup curriculum builder (deep_curriculum_service).
 TEMPLATE_CODE_TITLE = "Production Implementation Blueprint"
@@ -447,6 +447,20 @@ def _task(lesson):
         return None
 
 
+def _explained_points(point_slides):
+    """[{point, detail}] for the "Important points" slide: each part of the lecture with a short
+    explanation (and its key ideas, once Gemini has written them)."""
+    out = []
+    for slide in point_slides:
+        t = slide.get('teaching') or {}
+        detail = str(t.get('explanation') or '').strip()
+        ideas = [str(i).strip() for i in t.get('key_ideas') or [] if str(i).strip()]
+        if ideas:
+            detail = f"{detail} Key ideas: {'; '.join(ideas)}."
+        out.append({'point': slide.get('title') or slide.get('point'), 'detail': detail})
+    return out
+
+
 def _visible_points(slide):
     """The list the slide player shows for slide types whose content lives in other fields."""
     kind = slide.get('type')
@@ -462,6 +476,8 @@ def _visible_points(slide):
         return list(slide['checklist']) + [slide['next_milestone']]
     if kind == 'overview':
         return list(slide['learning_objectives']) + [f"Rule of thumb: {slide['teacher_core_rule']}"]
+    if slide.get('explained_points'):
+        return [f"{p['point']}: {p['detail']}" for p in slide['explained_points']]
     if kind == 'architecture':
         return list(slide['architecture_layers'])
     return []
@@ -512,6 +528,11 @@ def apply_teaching_content(pdata, answer, ctx=None):
         _set_point_teaching(slide, content)
         slide['narration'] = slide['teacher_narration'] = slide['speaker_notes']
         changed.append(slide.get('slide_number'))
+    for slide in pdata.get('slides_list', []):
+        if slide.get('explained_points') is not None:
+            slide['explained_points'] = _explained_points(point_slides)
+            slide['key_points'] = _visible_points(slide)
+            changed.append(slide.get('slide_number'))
     cover = next((s for s in pdata.get('slides_list', []) if s.get('type') == 'cover'), None)
     if cover and point_slides:
         cover['key_points'] = [s['title'] for s in point_slides][:4]  # "Today we learn": the real headings
@@ -659,33 +680,14 @@ def build_topic_deck(lesson, base_data=None):
         'pro_tips': list(guide['tips']),
     })
 
-    task = _task(lesson)
-    tasks = []
-    if task and task.assignment_question:
-        lines = [_plain(line) for line in str(task.assignment_question).split('\n')]
-        tasks = [re.sub(r'^\s*\d+[.)]\s*', '', line) for line in lines
-                 if len(line) > 15 and not line.lower().startswith(f"day {day} assignment")]
+    # Assignment and quiz are separate options of the course, not lecture slides. Instead, the
+    # lecture ends with its important points, each explained briefly.
     slides.append({
-        'type': 'assignment',
-        'badge': "PRACTICE",
-        'title': f"Day {day} assignment",
-        'assignment_tasks': tasks[:4] or [
-            f"{guide['verb']} a small practice piece for {course_title} that uses: {'; '.join(focus)}.",
-            f"Submit your {guide['deliverable']}."],
-        'success_checklist': [f"I applied: {p}" for p in focus] + [f"I submitted my {guide['deliverable']}."],
-        'next_day_preview': f"Next: {ctx['next_topic'] or f'Day {day + 1} of {course_title}'}",
+        'type': 'academic',
+        'badge': "IMPORTANT POINTS",
+        'title': f"Important points of {topic}",
+        'explained_points': _explained_points([s for s in slides if s.get('point')]),
     })
-
-    questions = (task.quiz_data if task and isinstance(task.quiz_data, list) else [])[:3]
-    if questions:
-        slides.append({
-            'type': 'quiz',
-            'badge': "QUICK CHECK",
-            'title': f"Day {day} quick check",
-            'questions': questions,
-            'key_points': [f"Q{i}: {q.get('question', '')}" for i, q in enumerate(questions, start=1)
-                           if isinstance(q, dict)],
-        })
 
     slides.append({
         'type': 'verification',
@@ -842,6 +844,10 @@ def lecture_segments(slide, ctx):
         say('why', t.get('why_it_matters'))
         say('watch', f"Be careful: {slide.get('watch_out')}" if slide.get('watch_out') else '')
         say('takeaway', f"Remember: {t['takeaway']}")
+    elif slide.get('explained_points'):
+        say('title', f"Let us go through the important points of {ctx['topic']} once more")
+        for i, item in enumerate(slide['explained_points']):
+            say(f'kp-{i}', f"{'First' if i == 0 else 'Next'}, {item['point']}. {item['detail']}")
     elif kind == 'academic' and (slide.get('today_points') or slide.get('other_points')):
         say('title', f"Today's lecture is part of a bigger topic: {ctx.get('main_topic') or ctx['topic']}")
         for i, p in enumerate(slide.get('today_points') or []):
@@ -955,6 +961,8 @@ def _elaborate(slide, ctx, segs):
         elif key in ('q',):
             seg['text'] += (" Read every option carefully and rule out the ones you are sure are wrong; do not "
                             "look at the answer until you have chosen.")
+        elif key in ('kp',):
+            seg['text'] += (" Make sure you can explain this point in your own words and give one example of it.")
         elif key in ('check', 'obj', 'today', 'chip'):
             seg['text'] += " Make sure you can explain this in your own words."
         elif key in extra and extra[key] not in seg['text']:
@@ -988,6 +996,7 @@ def attach_lecture_narration(slides, ctx):
     from .ppt_generator import NARRATION_VERSION
     for slide in slides:
         segs = _elaborate(slide, ctx, lecture_segments(slide, ctx))
+        slide['concept_explanation'] = " ".join(s['text'] for s in segs)  # "Slide Explanation" panel
         slide['narration_segments'] = segs
         slide['narration'] = slide['teacher_narration'] = " ".join(s['text'] for s in segs)
         slide['speaker_notes'] = slide['narration']

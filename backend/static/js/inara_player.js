@@ -963,6 +963,18 @@ class LecturePlayer {
             return page(withPicture(`<div class="row g-2">${tools}</div>`, 220));
         }
 
+        if (list(slide.explained_points).length) {
+            const items = list(slide.explained_points).map((item, i) => `
+                <div data-pen="kp-${i}" class="d-flex gap-3 align-items-start p-2 px-3 mb-2 rounded-3 bg-white border shadow-sm">
+                    <span class="d-inline-flex align-items-center justify-content-center rounded-circle fw-bold flex-shrink-0" style="width:30px;height:30px;background:${GREEN};color:${GOLD};">${i + 1}</span>
+                    <div style="min-width:0;">
+                        <div class="fw-bold" style="color:${GREEN};">${item.point || ''}</div>
+                        <div class="small text-dark" style="line-height:1.45;">${item.detail || ''}</div>
+                    </div>
+                </div>`).join('');
+            return page(items);  // full width: every point with its explanation
+        }
+
         if (type === 'academic' && slide.teaching) {
             const t = slide.teaching;
             const ideas = list(t.key_ideas);
