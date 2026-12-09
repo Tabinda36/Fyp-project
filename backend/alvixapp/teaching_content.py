@@ -250,6 +250,9 @@ def _valid_script(data, batch):
         parts = [{'target': str(p.get('target', '')), 'text': str(p.get('text', '')).strip()}
                  for p in item.get('parts') or [] if isinstance(p, dict)]
         targets = wanted[item['slide_number']]
+        if parts and len(parts) == len(targets) and any(p['target'] not in targets for p in parts):
+            # Same parts, renamed: keep the slide's own targets, in order (the pen needs them).
+            parts = [{'target': t, 'text': p['text']} for t, p in zip(targets, parts)]
         if not parts or any(p['target'] not in targets or not p['text'] for p in parts):
             continue
         if sum(len(p['text'].split()) for p in parts) < SCRIPT_MIN_WORDS:

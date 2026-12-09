@@ -763,8 +763,8 @@ class ToolsAndLectureScriptTests(TestCase):
         batch = [{'slide_number': 1, 'narration_segments': [{'target': 'title', 'text': 'x'}]}]
         self.assertEqual(_valid_script({'slides': [{'slide_number': 1, 'parts': [
             {'target': 'title', 'text': 'too short'}]}]}, batch), {})
-        self.assertEqual(_valid_script({'slides': [{'slide_number': 1, 'parts': [
-            {'target': 'unknown', 'text': 'word ' * 300}]}]}, batch), {})
+        self.assertEqual(_valid_script({'slides': [{'slide_number': 1, 'parts': [  # different number of parts
+            {'target': 'unknown', 'text': 'word ' * 150}, {'target': 'other', 'text': 'word ' * 150}]}]}, batch), {})
         ok = _valid_script({'slides': [{'slide_number': 1, 'parts': [
             {'target': 'title', 'text': 'word ' * 300}]}]}, batch)
         self.assertIn(1, ok)
@@ -946,3 +946,25 @@ class TwentyMinuteLectureTests(TestCase):
             self.assertEqual(slide['concept_explanation'], slide['narration'])  # explanation panel
         self.assertGreater(teaching_content.lecture_minutes(pdata), 20)
         self.assertEqual(pdata['script_version'], teaching_content.SCRIPT_VERSION)
+
+
+class LectureLengthWithoutAITests(TestCase):
+    def test_built_in_lecture_is_over_twenty_minutes_in_the_player(self):
+        for title in ('AI & Machine Learning', 'Graphical designing'):
+            course = make_course(title)
+            for day in (1, 6):
+                slides = build_topic_deck(canonical(course, day=day))['slides_list']
+                words = [len(s['narration'].split()) for s in slides]
+                self.assertGreaterEqual(min(words), 200, (title, day))
+                player_seconds = sum(max(12, w / 2.3 + 2) for w in words)  # the player's own estimate
+                self.assertGreater(player_seconds / 60, 20, (title, day))
+                for s in slides:  # still made of the pen's parts
+                    self.assertEqual(s['narration'], " ".join(p['text'] for p in s['narration_segments']))
+
+    def test_renamed_ai_parts_are_matched_by_position(self):
+        from .teaching_content import _valid_script
+        batch = [{'slide_number': 4, 'narration_segments': [{'target': 'title', 'text': 'a'},
+                                                            {'target': 'explanation', 'text': 'b'}]}]
+        got = _valid_script({'slides': [{'slide_number': 4, 'parts': [
+            {'target': 'heading', 'text': 'word ' * 150}, {'target': 'body', 'text': 'word ' * 150}]}]}, batch)
+        self.assertEqual([p['target'] for p in got[4]], ['title', 'explanation'])
