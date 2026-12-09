@@ -440,7 +440,8 @@ def generate_course_with_gemini(admin_course, user, level='Beginner', pace='Stan
         }
     )
 
-    api_key = os.environ.get('GEMINI_API_KEY') or getattr(settings, 'GEMINI_API_KEY', '')
+    from .ai_helpers import get_gemini_api_key
+    api_key = get_gemini_api_key()
     lessons_data = []
     used_prompt = ""
     used_model = settings.GEMINI_MODEL

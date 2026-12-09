@@ -315,3 +315,107 @@ class AdminTierPageTests(TestCase):
             data = self.page(level)
         self.assertNotIn('Student copy', [s['title'] for s in data['all_slides']])
         self.assertTrue(all(d['module_title'] for d in data['daily_lessons']))
+
+
+class TeachingContentTests(TestCase):
+    def test_point_slides_carry_teaching_content(self):
+        deck = build_topic_deck(canonical(make_course('Graphical designing')))
+        self.assertEqual(deck['teaching_source'], 'built-in')
+        points = [s for s in deck['slides_list'] if s.get('point')]
+        self.assertTrue(points)
+        for slide in points:
+            t = slide['teaching']
+            for key in ('explanation', 'example', 'activity', 'question', 'teacher_tip', 'takeaway'):
+                self.assertTrue(t[key], key)
+            self.assertIn(slide['point'].lower()[:12], t['example'].lower())
+        for slide in deck['slides_list']:
+            self.assertEqual(slide['layout'], 'teaching')
+            # The "Slide Explanation" panel never falls back to generic filler.
+            for key in ('concept_explanation', 'real_world_example', 'key_takeaway'):
+                self.assertTrue(slide.get(key), (slide['title'], key))
+            self.assertNotIn('Netflix', all_text(slide))
+
+    def test_ai_content_replaces_built_in_text_once(self):
+        from .teaching_content import enrich_deck_with_ai, start_ai_enrichment
+        course = make_course('Data Analytics')
+        student = User.objects.create_user('learner', password='x')
+        with no_gemini():
+            enrolment = fetch_and_enroll_student_in_level(
+                student, CourseLevel.objects.get(parent_course=course, level='Beginner'))
+        self.client.force_login(student)
+        mine = DailyLesson.objects.get(generated_course=enrolment, day_number=1)
+        with no_gemini():
+            self.client.get(f'/api/v1/lessons/{mine.id}/')
+        admin = canonical(course)
+        admin.refresh_from_db()
+        self.assertFalse(start_ai_enrichment(admin))  # no key in tests: nothing starts
+        points = [s for s in admin.presentation_data['slides_list'] if s.get('point')]
+        answer = {'points': [{'explanation': f'Clear explanation of {s["point"]} for the whole class to follow.',
+                              'example': 'Example X', 'activity': 'Activity Y', 'question': 'Question Z?',
+                              'teacher_tip': 'Tip', 'takeaway': 'Remember'} for s in points],
+                  'case': {'context': 'A city hospital', 'problem': 'P', 'solution': 'S', 'result': 'R'}}
+        with patch('alvixapp.teaching_content.ai_teaching_content', return_value=answer):
+            self.assertTrue(enrich_deck_with_ai(admin.pk))
+            self.assertFalse(enrich_deck_with_ai(admin.pk))  # only once
+        admin.refresh_from_db()
+        self.assertEqual(admin.presentation_data['teaching_source'], 'ai')
+        first = next(s for s in admin.presentation_data['slides_list'] if s.get('point'))
+        self.assertEqual(first['teaching']['example'], 'Example X')
+        self.assertEqual(first['real_world_example'], 'Example X')
+        case = next(s for s in admin.presentation_data['slides_list'] if s['type'] == 'case_study')
+        self.assertEqual(case['company_context'], 'A city hospital')
+        # The student sees the AI version on the next visit.
+        with no_gemini():
+            data = self.client.get(f'/api/v1/lessons/{mine.id}/').json()
+        self.assertIn('Example X', [s.get('real_world_example') for s in data['slides_list']])
+
+    def test_invalid_ai_answers_are_rejected(self):
+        from .teaching_content import _valid_ai_answer
+        self.assertIsNone(_valid_ai_answer({'points': [{'explanation': 'short'}]}, ['a']))
+        self.assertIsNone(_valid_ai_answer({'points': []}, ['a']))
+        self.assertIsNone(_valid_ai_answer('text', ['a']))
+
+    def test_ai_prompt_names_points_university_and_course(self):
+        from . import teaching_content
+        from .lecture_deck import lesson_context
+        captured = {}
+
+        class FakeModels:
+            def generate_content(self, model, contents, config):
+                captured['prompt'] = contents
+                raise RuntimeError('offline')
+
+        class FakeClient:
+            def __init__(self, **kwargs):
+                self.models = FakeModels()
+
+        lesson = canonical(make_course('Graphical designing'), level='Advanced')
+        ctx = lesson_context(lesson)
+        with patch('alvixapp.ai_helpers.get_gemini_api_key', return_value='k'), \
+                patch('google.genai.Client', FakeClient):
+            self.assertIsNone(teaching_content.ai_teaching_content(ctx, ctx['focus']))
+        self.assertIn('MIT', captured['prompt'])
+        self.assertIn(ctx['focus'][0], captured['prompt'])
+        self.assertIn('Graphical designing', captured['prompt'])
+
+
+class TeacherPowerPointTests(TestCase):
+    def test_download_has_pictures_and_teacher_notes(self):
+        from pptx import Presentation
+        from .ppt_generator import generate_lesson_ppt_bytes
+        lesson = canonical(make_course('Graphical designing'), day=2)
+        with no_gemini(), patch('alvixapp.ppt_generator.ensure_lesson_audios', side_effect=lambda l, d, force=False: d):
+            prs = Presentation(generate_lesson_ppt_bytes(lesson))
+        slides = list(prs.slides)
+        pictures = [s for s in slides if any(sh.shape_type == 13 for sh in s.shapes)]
+        self.assertTrue(pictures)
+        notes = [s.notes_slide.notes_text_frame.text for s in slides]
+        self.assertTrue(any('TEACHER TIP' in n and 'ASK THE CLASS' in n for n in notes))
+        self.assertTrue(any('Q1 ANSWER' in n for n in notes))
+
+    def test_every_topic_picture_has_a_png_copy(self):
+        import glob
+        folder = os.path.join(STATIC_ROOT_DIR, 'images', 'topics')
+        for svg in glob.glob(os.path.join(folder, '*.svg')):
+            name = os.path.basename(svg)[:-4]
+            self.assertTrue(os.path.exists(os.path.join(folder, 'png', name + '.png')), name)

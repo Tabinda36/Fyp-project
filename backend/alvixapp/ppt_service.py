@@ -228,7 +228,8 @@ def generate_slide_explanation_with_gemini(slide_data, lesson_title, course_titl
     if _gemini_quota_exhausted:
         return None
 
-    api_key = getattr(settings, 'GEMINI_API_KEY', None) or os.environ.get('GEMINI_API_KEY')
+    from .ai_helpers import get_gemini_api_key
+    api_key = get_gemini_api_key()
     if not api_key:
         return None
 

@@ -23,8 +23,12 @@ from .tier_curriculum import course_domain, tier_profile
 
 # Bump when the deck layout or wording changes: saved decks with an older version are rebuilt
 # (decks made from an uploaded PowerPoint never are).
-DECK_VERSION = 3
+DECK_VERSION = 4
 MIN_SLIDES = 10
+# Placeholder material written by the backup curriculum builder (deep_curriculum_service).
+TEMPLATE_CODE_TITLE = "Production Implementation Blueprint"
+TEMPLATE_CASE_SCENARIO = "High-Throughput Enterprise Architecture"
+
 
 _SOFTWARE_GUIDE = {
     'verb': 'Build',
@@ -382,7 +386,9 @@ def _code_examples(lesson, course_title=''):
     examples = []
     academic = getattr(lesson, 'academic_lesson', None)
     for c in (getattr(academic, 'code_examples', None) or []):
-        if isinstance(c, dict) and str(c.get('code', '')).strip():
+        # The backup curriculum's placeholder code ("Production Implementation Blueprint") teaches
+        # nothing; only real examples (e.g. from a Gemini curriculum) become slides.
+        if isinstance(c, dict) and str(c.get('code', '')).strip()                 and not str(c.get('title', '')).startswith(TEMPLATE_CODE_TITLE):
             examples.append(c)
     if not examples:
         for idx, block in enumerate(re.findall(r'<pre[^>]*>(.*?)</pre>', lesson.content or '',
@@ -395,7 +401,8 @@ def _code_examples(lesson, course_title=''):
 
 def _use_cases(lesson):
     academic = getattr(lesson, 'academic_lesson', None)
-    return [u for u in (getattr(academic, 'use_cases', None) or []) if isinstance(u, dict)][:1]
+    return [u for u in (getattr(academic, 'use_cases', None) or []) if isinstance(u, dict)
+            and not str(u.get('scenario', '')).startswith(TEMPLATE_CASE_SCENARIO)][:1]
 
 
 def _task(lesson):
@@ -423,6 +430,63 @@ def _visible_points(slide):
     if kind == 'architecture':
         return list(slide['architecture_layers'])
     return []
+
+
+def _point_narration(slide):
+    t = slide['teaching']
+    return (f"{slide['point']}. {t['explanation']} For example: {t['example']} "
+            f"Try this in class: {t['activity']} A question for you: {t['question']} "
+            f"Remember: {t['takeaway']}")
+
+
+def _set_point_teaching(slide, content):
+    """Puts one point's teaching content on its slide (shown on the slide, in the explanation
+    panel and in the PowerPoint speaker notes)."""
+    slide['teaching'] = content
+    slide['key_points'] = [content['explanation'], f"Example: {content['example']}",
+                           f"Try in class: {content['activity']}", f"Ask the class: {content['question']}"]
+    slide['speaker_notes'] = _point_narration(slide)
+    slide['concept_explanation'] = content['explanation']
+    slide['real_world_example'] = content['example']
+    slide['key_takeaway'] = content['takeaway']
+
+
+def _set_explanation_panel(slide, guide):
+    """Fills the 'Slide Explanation' panel fields for slides that have no point content."""
+    if slide.get('concept_explanation'):
+        return
+    points = slide.get('key_points') or []
+    slide['concept_explanation'] = slide.get('teacher_briefing') or " ".join(str(p) for p in points[:4])
+    if slide.get('type') == 'case_study':
+        slide['real_world_example'] = f"{slide['company_context']}: {slide['problem_statement']} {slide['solution_architecture']}"
+    else:
+        slide['real_world_example'] = guide['case'][0] + "."
+    slide['key_takeaway'] = slide.get('teacher_core_rule') or guide['rule']
+
+
+def apply_teaching_content(pdata, answer):
+    """Writes AI teaching content onto a saved deck. Returns the numbers of the slides changed."""
+    changed = []
+    point_slides = [s for s in pdata.get('slides_list', []) if s.get('point')]
+    for slide, content in zip(point_slides, answer['points']):
+        _set_point_teaching(slide, content)
+        slide['narration'] = slide['teacher_narration'] = slide['speaker_notes']
+        changed.append(slide.get('slide_number'))
+    case = answer.get('case')
+    if case:
+        for slide in pdata.get('slides_list', []):
+            if slide.get('type') == 'case_study':
+                slide.update({
+                    'title': f"Real-world use: {case['context'][:60]}",
+                    'company_context': case['context'], 'problem_statement': case['problem'],
+                    'solution_architecture': case['solution'], 'key_metric_impact': case['result'],
+                })
+                slide['key_points'] = _visible_points(slide)
+                slide['real_world_example'] = f"{case['context']}: {case['problem']} {case['solution']}"
+                slide['narration'] = slide['teacher_narration'] = " ".join(slide['key_points'])
+                changed.append(slide.get('slide_number'))
+                break
+    return changed
 
 
 def build_topic_deck(lesson, base_data=None):
@@ -453,21 +517,17 @@ def build_topic_deck(lesson, base_data=None):
             f"Complete the Day {day} assignment and quiz on {topic}"],
     })
 
+    from .teaching_content import fallback_point_content
     for idx, point in enumerate(focus, start=1):
-        slides.append({
+        slide = {
             'type': 'academic',
             'badge': f"KEY POINT {idx} OF {len(focus)}",
             'title': point,
-            'key_points': [
-                f"What it is: {point}, a core part of {topic}.",
-                f"Why it matters: at {ctx['level']} level the focus is {profile['overview_focus']}.",
-                f"Try it: {guide['verb'].lower()} a small practice piece that uses {point[:1].lower() + point[1:]}.",
-                f"Watch out: {guide['mistakes'][(idx - 1) % len(guide['mistakes'])]}",
-            ],
-            'speaker_notes': (
-                f"{point}. This is one of today's key points in {topic}. "
-                f"Work through it slowly, try it on your own example, and check the result."),
-        })
+            'point': point,
+            'watch_out': guide['mistakes'][(idx - 1) % len(guide['mistakes'])],
+        }
+        _set_point_teaching(slide, fallback_point_content(point, idx - 1, ctx))
+        slides.append(slide)
 
     others = [p for p in ctx['topic_points'] if p not in focus]
     if others:
@@ -476,6 +536,8 @@ def build_topic_deck(lesson, base_data=None):
             'badge': "TOPIC MAP",
             'title': f"The whole topic: {topic}",
             'key_points': [f"Today: {p}" for p in focus] + [f"Also in this topic: {p}" for p in others],
+            'today_points': list(focus),
+            'other_points': list(others),
             'speaker_notes': (f"Here is the whole topic of {topic}. Today we focus on {'; '.join(focus)}. "
                               f"The other points are covered in the other lessons of this topic."),
         })
@@ -540,7 +602,8 @@ def build_topic_deck(lesson, base_data=None):
     tasks = []
     if task and task.assignment_question:
         lines = [_plain(line) for line in str(task.assignment_question).split('\n')]
-        tasks = [line for line in lines if len(line) > 15 and not line.lower().startswith(f"day {day} assignment")]
+        tasks = [re.sub(r'^\s*\d+[.)]\s*', '', line) for line in lines
+                 if len(line) > 15 and not line.lower().startswith(f"day {day} assignment")]
     slides.append({
         'type': 'assignment',
         'badge': "PRACTICE",
@@ -585,6 +648,8 @@ def build_topic_deck(lesson, base_data=None):
     for slide in slides:
         if not slide.get('key_points'):
             slide['key_points'] = _visible_points(slide)
+        slide['layout'] = 'teaching'
+        _set_explanation_panel(slide, guide)
     attach_slide_images(slides, topic, course_title, ctx['course'])
     for number, slide in enumerate(slides, start=1):
         slide['slide_number'] = number
@@ -594,6 +659,7 @@ def build_topic_deck(lesson, base_data=None):
         'slides_list': slides,
         'total_slides_count': len(slides),
         'deck_version': DECK_VERSION,
+        'teaching_source': 'built-in',
         'lesson_title': lesson.title,
         'course_title': course_title,
     })

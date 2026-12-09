@@ -111,6 +111,10 @@ def build_lesson_player_context(request, lesson_id):
             except Exception:
                 pass
             slides_list = pdata.get('slides_list', [])
+        # Gemini writes point-specific explanations/examples in the background (once per lesson);
+        # this view shows the built-in teaching text and the next one shows the richer version.
+        from ..teaching_content import start_ai_enrichment
+        start_ai_enrichment(owner)
         if owner is not lesson and lesson.presentation_data != pdata:
             lesson.presentation_data = pdata
             try:

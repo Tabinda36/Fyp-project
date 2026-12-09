@@ -135,7 +135,8 @@ def suggest_best_fit_course_with_ai(user, interest_area, goal, expectations):
             "type": determine_course_type(c)
         })
 
-    api_key = os.environ.get('GEMINI_API_KEY') or getattr(settings, 'GEMINI_API_KEY', '')
+    from .ai_helpers import get_gemini_api_key
+    api_key = get_gemini_api_key()
     prompt = f"""
 You are the ALVIX Academic Placement Director and Senior Academic Advisor.
 Recommend the single best-fit course from the provided catalog for a student with the following assessment answers:

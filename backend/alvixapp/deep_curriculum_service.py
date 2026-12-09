@@ -113,7 +113,8 @@ def generate_curriculum_with_gemini(course_level):
     Invokes Gemini 2.5 Flash to synthesize an exhaustive, multi-module,
     multi-lesson, and 20+ slide university lecture deck.
     """
-    api_key = getattr(settings, 'GEMINI_API_KEY', '')
+    from .ai_helpers import get_gemini_api_key
+    api_key = get_gemini_api_key()
     if not api_key:
         logger.info("GEMINI_API_KEY not configured. Falling back to dynamic academic engine.")
         return None

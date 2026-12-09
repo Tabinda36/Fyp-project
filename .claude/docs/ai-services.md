@@ -51,3 +51,10 @@ All modules are in `alvixapp/`. SDK: `google-genai` (`genai.Client(api_key=...).
 - Curriculum slides are the `PresentationSlide` rows with `daily_lesson` null. The admin view, the "already generated" check and force-regenerate only touch those, never lesson decks or students' copies.
 - `CourseLevel.curriculum_version` against `CURRICULUM_VERSION`: the Docker start command runs `rebuild_tier_content --stale-only --no-ai` in the background on every deploy, which rebuilds tiers built by older rules once. Bump `CURRICULUM_VERSION` whenever the tier-content rules change.
 - `sync_student_lessons_from_canonical` runs a fixed number of queries (about 10–13) rather than several per lesson.
+
+## Teaching slides (`teaching_content.py`)
+- Every point slide carries `teaching`: explanation, example, class activity, discussion question, teacher tip and takeaway. Built-in, subject-aware text (`fallback_point_content`) fills it instantly, and the deck records `teaching_source: 'built-in'`.
+- `start_ai_enrichment(lesson)` runs Gemini once per admin lesson in a background thread after the first view. It only starts when a key is set. `enrich_deck_with_ai` validates the answer, swaps the text in (`teaching_source: 'ai'`) and removes that slide's old audio. Nobody waits for it, and students get the new text on their next view.
+- Every slide gets `layout: 'teaching'`. The player's `renderTeachingSlide` draws a separate design for each slide type, and the explanation panel reads `concept_explanation`, `real_world_example` and `key_takeaway`.
+- PowerPoint download: key-point slides have their own layout with a picture. Topic SVGs use the PNG copies in `static/images/topics/png/`, so re-export the PNG whenever you add or change an SVG. Every slide gets teacher speaker notes: tip, activity, question, quiz answers and what to say.
+- `get_gemini_api_key()` returns an empty key during `manage.py test`, and every AI call reads the key through it.

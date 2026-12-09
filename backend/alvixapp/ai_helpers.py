@@ -11,7 +11,10 @@ logger = logging.getLogger(__name__)
 
 
 def get_gemini_api_key():
-    """Retrieves the Gemini API key from environment variables or Django settings."""
+    """Retrieves the Gemini API key from environment variables or Django settings.
+    Empty while running tests, so no test can call the real API."""
+    if getattr(settings, 'RUNNING_TESTS', False):
+        return ''
     return os.environ.get('GEMINI_API_KEY') or getattr(settings, 'GEMINI_API_KEY', '')
 
 

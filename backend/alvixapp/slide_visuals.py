@@ -14,6 +14,19 @@ from .course_images import course_cover_url
 # (pattern on slide/topic text, file in static/images/topics, alt text). First match wins, so
 # the specific rules come first.
 TOPIC_IMAGE_RULES = [
+    (r'brand|\blogos?\b|identity|marketing|advertis', 'brand.svg', 'Brand identity'),
+    (r'photo|image editing|retouch|photoshop|raster|pixel', 'photo.svg', 'Image editing'),
+    (r'phishing|e-?mail|social engineering|spam', 'email.svg', 'Email warning'),
+    (r'encrypt|cryptograph|password|\bkeys?\b|hashing|certificate|tls|ssl', 'key.svg', 'Encryption key'),
+    (r'version control|\bgit\b|branch|merge|commit|repository', 'git.svg', 'Version control branches'),
+    (r'\btest(s|ing)?\b|debug|\bbugs?\b|unit test|quality assurance|\bqa\b', 'bug.svg', 'Testing and debugging'),
+    (r'automat|robot|\bbots?\b|\bagents?\b|scheduling', 'robot.svg', 'Automation robot'),
+    (r'cloud|serverless|aws|azure|hosting|deploy', 'cloud.svg', 'Cloud services'),
+    (r'distribution|probabilit|statistic|\bmean\b|median|variance|hypothesis|sampl',
+     'statistics.svg', 'Statistics distribution'),
+    (r'proportion|percent|share|segment|categor', 'pie.svg', 'Pie chart'),
+    (r'\bteams?\b|collaborat|stakeholder|communicat|management|leadership|client',
+     'team.svg', 'Team working together'),
     (r'colou?rs?\b|palette|\bhues?\b', 'colour.svg', 'Colour wheel and palette'),
     (r'typograph|\bfonts?\b|typefaces?|lettering', 'typography.svg', 'Typography sample'),
     (r'security|secure|encrypt|cryptograph|authenticat|authori[sz]|attacks?\b|threats?\b|vulnerab'
@@ -40,6 +53,8 @@ TOPIC_IMAGE_RULES = [
      'workflow.svg', 'Step-by-step workflow'),
     (r'\bcode\b|coding|programm|functions?\b|syntax|variables?\b|\bloops?\b|python|objects?\b'
      r'|class(es)?\b|debug|testing', 'code.svg', 'Code editor'),
+    (r'learn|teach|study|lecture|course overview|introduction|basics|fundamentals',
+     'teacher.svg', 'Teaching and learning'),
 ]
 
 DEFAULT_TOPIC_IMAGE = ('idea.svg', 'Key idea')

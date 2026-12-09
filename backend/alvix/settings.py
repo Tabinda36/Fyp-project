@@ -6,6 +6,7 @@ All secrets and environment-specific values come from environment variables
 """
 
 import os
+import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -280,6 +281,8 @@ BREVO_API_KEY = os.environ.get('BREVO_API_KEY', '')
 # AI integrations
 # ---------------------------------------------------------------------------
 GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
+# `manage.py test`: AI calls must never reach the network (tests patch in a fake key when needed).
+RUNNING_TESTS = len(sys.argv) > 1 and sys.argv[1] == 'test'
 YOUTUBE_API_KEY = os.environ.get('YOUTUBE_API_KEY', '')
 
 

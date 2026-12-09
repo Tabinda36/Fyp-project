@@ -660,7 +660,9 @@ class LecturePlayer {
 
         let html = '';
 
-        if (type === 'cover') {
+        if (slide.layout === 'teaching') {
+            html = this.renderTeachingSlide(slide, idx, imageUrl, imageAlt);
+        } else if (type === 'cover') {
             const pts = slide.key_points || slide.bullet_points || slide.points || [];
             let ptsHtml = '';
             if (pts.length > 0) {
@@ -868,6 +870,198 @@ class LecturePlayer {
         if (typeof window.updateExplanationContent === 'function') {
             window.updateExplanationContent(idx);
         }
+    }
+
+    // Layout of the lecture decks built by the backend (`slide.layout === 'teaching'`): every slide
+    // type has its own design, made for teaching in class. All strings arrive HTML-escaped.
+    renderTeachingSlide(slide, idx, imageUrl, imageAlt) {
+        const type = slide.type || 'academic';
+        const list = (v) => (Array.isArray(v) ? v : []);
+        const GREEN = '#064E3B';
+        const GOLD = '#D4AF37';
+        const figure = (maxH = 220) => (imageUrl ? `
+            <figure class="m-0 d-flex flex-column align-items-center justify-content-center rounded-4 p-2" style="background:#F3F8F5;border:1px solid #CFE3D8;">
+                <img src="${imageUrl}" alt="${imageAlt}" loading="lazy" class="img-fluid rounded-3" style="max-height:${maxH}px;object-fit:contain;">
+                <figcaption class="small text-muted mt-1 text-center">${imageAlt}</figcaption>
+            </figure>` : '');
+        const card = (icon, label, text, bg, accent, fill = false) => (text ? `
+            <div class="rounded-3 py-2 px-3${fill ? ' h-100' : ''}" style="background:${bg};border-left:4px solid ${accent};">
+                <div class="fw-bold small mb-1 text-uppercase" style="color:${accent};letter-spacing:.4px;font-size:.72rem;"><i class="bi ${icon} me-1"></i>${label}</div>
+                <div class="text-dark" style="line-height:1.45;font-size:.8rem;">${text}</div>
+            </div>` : '');
+        const header = `
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <span class="badge rounded-pill px-3 py-2 fw-bold" style="background:${GREEN};color:${GOLD};letter-spacing:.5px;">${slide.badge || ''}</span>
+                <span class="badge rounded-pill bg-light text-secondary border">${idx + 1} / ${this.totalSlides}</span>
+            </div>
+            <h3 class="fw-bold mb-3" style="color:${GREEN};line-height:1.25;">${slide.title || ''}</h3>`;
+        const footer = `
+            <div class="d-flex justify-content-between align-items-center pt-2 mt-2 border-top small text-muted">
+                <span><i class="bi bi-mortarboard-fill me-1" style="color:${GOLD};"></i>ALVIX • Day ${this.dayNum}</span>
+                <span class="text-truncate ms-3" style="max-width:60%;">${this.lessonTitle}</span>
+            </div>`;
+        const page = (body) => `
+            <div class="h-100 d-flex flex-column slide-fade-in rounded-4 p-3" style="background:#fff;color:#0F172A;">
+                ${header}
+                <div class="flex-grow-1" style="min-height:0;overflow-y:auto;overflow-x:hidden;">${body}</div>
+                ${footer}
+            </div>`;
+        const withPicture = (left, maxH) => (imageUrl
+            ? `<div class="row g-3 align-items-start"><div class="col-lg-7">${left}</div><div class="col-lg-5">${figure(maxH)}</div></div>`
+            : left);
+        const numbered = (items, accent = GREEN) => list(items).map((p, i) => `
+            <div class="d-flex align-items-start gap-2 mb-2">
+                <span class="d-inline-flex align-items-center justify-content-center rounded-circle fw-bold flex-shrink-0" style="width:26px;height:26px;background:${accent};color:#fff;font-size:.75rem;">${i + 1}</span>
+                <div class="small text-dark pt-1" style="line-height:1.45;">${p}</div>
+            </div>`).join('');
+        const checks = (items) => list(items).map((p) => `
+            <div class="d-flex align-items-start gap-2 mb-2 p-2 rounded-3" style="background:#F3F8F5;">
+                <i class="bi bi-check-circle-fill" style="color:${GREEN};"></i><div class="small text-dark">${p}</div>
+            </div>`).join('');
+
+        if (type === 'cover') {
+            const chips = list(slide.key_points).map((p) => `
+                <span class="rounded-pill px-3 py-1 small" style="background:rgba(212,175,55,.15);border:1px solid rgba(212,175,55,.5);color:#FEF9E7;"><i class="bi bi-check2-circle me-1" style="color:${GOLD};"></i>${p}</span>`).join('');
+            return `
+                <div class="h-100 rounded-4 overflow-hidden d-flex slide-fade-in" style="background:linear-gradient(135deg,${GREEN} 0%,#022C22 100%);border:3px solid ${GOLD};">
+                    <div class="p-4 p-md-5 d-flex flex-column justify-content-center flex-grow-1 text-white" style="min-width:0;">
+                        <span class="badge align-self-start px-3 py-2 fw-bold" style="background:${GOLD};color:${GREEN};">${slide.badge || ''}</span>
+                        <h1 class="display-6 fw-bold mt-3 mb-2" style="text-shadow:0 2px 10px rgba(0,0,0,.35);">${slide.title || this.lessonTitle}</h1>
+                        <div class="fw-semibold mb-1" style="color:#FEF9E7;"><i class="bi bi-journal-bookmark-fill me-1" style="color:${GOLD};"></i>${slide.course_name || this.courseTitle}</div>
+                        <div class="small text-white-50 mb-3">${slide.subtitle || ''}</div>
+                        <div class="small fw-bold text-uppercase mb-2" style="color:${GOLD};letter-spacing:.5px;">Today we learn</div>
+                        <div class="d-flex flex-wrap gap-2">${chips}</div>
+                    </div>
+                    ${imageUrl ? `<div class="d-none d-md-block flex-shrink-0" role="img" aria-label="${imageAlt}" style="width:40%;background:url('${imageUrl}') center/cover no-repeat;border-left:3px solid ${GOLD};"></div>` : ''}
+                </div>`;
+        }
+
+        if (type === 'overview') {
+            const objectives = list(slide.learning_objectives).map((p, i) => `
+                <div class="col-sm-6"><div class="h-100 p-2 rounded-3 border d-flex gap-2 align-items-start bg-white shadow-sm">
+                    <span class="fw-bold" style="color:${GOLD};font-size:1.1rem;">${String(i + 1).padStart(2, '0')}</span>
+                    <span class="small text-dark">${p}</span>
+                </div></div>`).join('');
+            return page(withPicture(`
+                <p class="small text-secondary mb-3" style="line-height:1.6;">${slide.teacher_briefing || ''}</p>
+                <div class="row g-2 mb-3">${objectives}</div>
+                ${card('bi-stars', 'Rule of thumb', slide.teacher_core_rule, '#FEF9E7', '#B8860B')}`, 200));
+        }
+
+        if (type === 'academic' && slide.teaching) {
+            const t = slide.teaching;
+            return page(`
+                <div class="row g-3">
+                    <div class="col-lg-7 d-flex flex-column gap-2">
+                        <p class="mb-1 text-dark" style="line-height:1.5;font-size:.9rem;">${t.explanation || ''}</p>
+                        ${card('bi-lightbulb-fill', 'Example', t.example, '#FEF9E7', '#B8860B')}
+                        <div class="row g-2">
+                            <div class="col-md-6">${card('bi-people-fill', 'Try it in class', t.activity, '#ECFDF5', GREEN, true)}</div>
+                            <div class="col-md-6">${card('bi-chat-quote-fill', 'Ask the class', t.question, '#EFF6FF', '#1D4ED8', true)}</div>
+                        </div>
+                    </div>
+                    <div class="col-lg-5 d-flex flex-column gap-2">
+                        ${imageUrl ? figure(140) : ''}
+                        ${card('bi-person-video3', 'Teacher tip', t.teacher_tip, '#F5F3FF', '#6D28D9')}
+                    </div>
+                </div>`);
+        }
+
+        if (type === 'academic' && (list(slide.today_points).length || list(slide.other_points).length)) {
+            const chip = (p, today) => `<span class="rounded-pill px-3 py-2 small fw-semibold" style="${today ? `background:${GREEN};color:#fff;` : 'background:#fff;color:#334155;border:1px dashed #94A3B8;'}">${today ? '<i class="bi bi-star-fill me-1" style="color:#D4AF37;"></i>' : ''}${p}</span>`;
+            return page(withPicture(`
+                <div class="small fw-bold text-uppercase mb-2" style="color:${GREEN};">Today's lesson</div>
+                <div class="d-flex flex-wrap gap-2 mb-3">${list(slide.today_points).map((p) => chip(p, true)).join('')}</div>
+                <div class="small fw-bold text-uppercase mb-2 text-secondary">Coming in the other lessons of this topic</div>
+                <div class="d-flex flex-wrap gap-2">${list(slide.other_points).map((p) => chip(p, false)).join('')}</div>`, 200));
+        }
+
+        if (list(slide.visual_steps).length) {
+            const steps = list(slide.visual_steps);
+            const chain = steps.map((s, i) => `
+                <div class="flex-fill text-center p-2 rounded-3 shadow-sm position-relative" style="min-width:110px;background:${i % 2 ? '#FEF9E7' : '#ECFDF5'};border:1px solid ${i % 2 ? GOLD : '#A7D7C5'};">
+                    <div class="mx-auto mb-1 d-flex align-items-center justify-content-center rounded-circle fw-bold" style="width:34px;height:34px;background:${i % 2 ? GOLD : GREEN};color:${i % 2 ? GREEN : '#fff'};">${i + 1}</div>
+                    <div class="small fw-semibold text-dark">${s}</div>
+                </div>${i < steps.length - 1 ? `<i class="bi bi-arrow-right-short fs-3 align-self-center" style="color:${GOLD};"></i>` : ''}`).join('');
+            return page(`
+                <div class="d-flex flex-wrap flex-lg-nowrap align-items-stretch gap-1 mb-3">${chain}</div>
+                ${card('bi-stars', 'Rule to remember', list(slide.key_invariants)[0], '#FEF9E7', '#B8860B')}`);
+        }
+
+        if (type === 'case_study') {
+            return page(withPicture(`
+                <div class="row g-2">
+                    <div class="col-sm-6">${card('bi-building', 'Situation', slide.company_context, '#F8FAFC', '#475569', true)}</div>
+                    <div class="col-sm-6">${card('bi-exclamation-octagon-fill', 'Problem', slide.problem_statement, '#FEF2F2', '#B91C1C', true)}</div>
+                    <div class="col-sm-6">${card('bi-tools', 'What they did', slide.solution_architecture, '#ECFDF5', GREEN, true)}</div>
+                    <div class="col-sm-6">${card('bi-graph-up-arrow', 'Result', slide.key_metric_impact, '#FEF9E7', '#B8860B', true)}</div>
+                </div>`, 230));
+        }
+
+        if (type === 'tips_and_pitfalls') {
+            const col = (items, icon, color, bg, label) => `
+                <div class="h-100 rounded-3 p-3" style="background:${bg};">
+                    <div class="fw-bold small text-uppercase mb-2" style="color:${color};"><i class="bi ${icon} me-1"></i>${label}</div>
+                    ${list(items).map((p) => `<div class="d-flex gap-2 mb-2 small text-dark"><i class="bi ${icon}" style="color:${color};"></i><span>${p}</span></div>`).join('')}
+                </div>`;
+            return page(`
+                <div class="row g-3">
+                    <div class="col-md-6">${col(slide.common_mistakes, 'bi-x-circle-fill', '#B91C1C', '#FEF2F2', 'Common mistakes')}</div>
+                    <div class="col-md-6">${col(slide.pro_tips, 'bi-check-circle-fill', GREEN, '#ECFDF5', 'Good habits')}</div>
+                </div>`);
+        }
+
+        if (type === 'code') {
+            return page(`
+                <div class="row g-3">
+                    <div class="col-lg-8"><div class="rounded-3 overflow-hidden" style="background:#0F172A;border:1.5px solid ${GOLD};">
+                        <div class="px-3 py-1 small font-monospace" style="background:rgba(0,0,0,.4);color:${GOLD};"><i class="bi bi-code-slash me-1"></i>${slide.code_title || 'example'}</div>
+                        <pre class="mb-0 p-3 font-monospace" style="color:#E2E8F0;font-size:.8rem;max-height:300px;overflow:auto;">${slide.code_snippet || ''}</pre>
+                    </div></div>
+                    <div class="col-lg-4">${card('bi-eye-fill', 'What to notice', list(slide.teacher_observations).join(' '), '#ECFDF5', GREEN, true)}</div>
+                </div>`);
+        }
+
+        if (type === 'assignment') {
+            return page(`
+                <div class="row g-3">
+                    <div class="col-lg-7">
+                        <div class="small fw-bold text-uppercase mb-2" style="color:${GREEN};"><i class="bi bi-pencil-square me-1"></i>Tasks</div>
+                        ${numbered(slide.assignment_tasks)}
+                    </div>
+                    <div class="col-lg-5">
+                        <div class="small fw-bold text-uppercase mb-2" style="color:${GREEN};"><i class="bi bi-clipboard-check me-1"></i>Before you submit</div>
+                        ${checks(slide.success_checklist)}
+                        ${slide.next_day_preview ? `<div class="small mt-2 p-2 rounded-3" style="background:#FEF9E7;"><i class="bi bi-arrow-right-circle-fill me-1" style="color:${GOLD};"></i>${slide.next_day_preview}</div>` : ''}
+                    </div>
+                </div>`);
+        }
+
+        if (type === 'quiz') {
+            const letters = ['A', 'B', 'C', 'D', 'E'];
+            const qs = list(slide.questions).map((q, i) => {
+                const options = list(q.options);
+                const correct = Number.isInteger(q.correct_answer) ? q.correct_answer : options.indexOf(q.correct);
+                return `
+                <div class="p-2 px-3 mb-2 rounded-3 border bg-white shadow-sm">
+                    <div class="fw-semibold small mb-2" style="color:${GREEN};">Q${i + 1}. ${q.question || ''}</div>
+                    <div class="row g-1 mb-1">${options.map((o, j) => `<div class="col-sm-6"><div class="small p-1 px-2 rounded-2" style="background:#F8FAFC;"><b style="color:${GOLD};">${letters[j] || j + 1}.</b> ${o}</div></div>`).join('')}</div>
+                    <details class="small"><summary class="fw-semibold" style="color:#1D4ED8;cursor:pointer;">Show answer</summary>
+                        <div class="mt-1 p-2 rounded-2" style="background:#ECFDF5;"><b>${correct >= 0 ? `${letters[correct] || ''}. ${options[correct] || ''}` : (q.correct || '')}</b>${q.explanation ? ` — ${q.explanation}` : ''}</div>
+                    </details>
+                </div>`;
+            }).join('');
+            return page(qs);
+        }
+
+        if (type === 'verification') {
+            return page(withPicture(`
+                <div class="small fw-bold text-uppercase mb-2" style="color:${GREEN};">By now you can</div>
+                ${checks(slide.checklist)}
+                ${slide.next_milestone ? `<div class="mt-3 p-2 px-3 rounded-3 fw-semibold small" style="background:${GREEN};color:#FEF9E7;"><i class="bi bi-signpost-2-fill me-1" style="color:${GOLD};"></i>${slide.next_milestone}</div>` : ''}`, 200));
+        }
+
+        return page(withPicture(numbered(slide.key_points), 220));
     }
 
     playWithWebSpeech(narration) {

@@ -321,7 +321,8 @@ def generate_teacher_lecture_json(lesson):
     lesson_title = lesson.title
     cleaned_content = clean_html_to_text(lesson.content)
 
-    api_key = getattr(settings, 'GEMINI_API_KEY', '')
+    from .ai_helpers import get_gemini_api_key
+    api_key = get_gemini_api_key()
 
     if api_key:
         try:
@@ -1371,6 +1372,112 @@ def _render_academic_slide(prs, blank_layout, s_data, day_num, lesson_title):
         rp2.space_before = Pt(8)
 
 
+def _slide_picture_stream(url):
+    """A PNG stream for a slide's `image_url`, or None. Topic illustrations use their PNG copy
+    (PowerPoint cannot show SVG); course photos are converted with Pillow (also from .webp)."""
+    from django.contrib.staticfiles import finders
+    from PIL import Image
+    url = str(url or '')
+    path = None
+    if url.startswith(settings.STATIC_URL):
+        rel = url[len(settings.STATIC_URL):]
+        if rel.startswith('images/topics/') and rel.endswith('.svg'):
+            rel = 'images/topics/png/' + rel.rsplit('/', 1)[-1][:-4] + '.png'
+        path = finders.find(rel) or os.path.join(settings.BASE_DIR, 'static', *rel.split('/'))
+    elif url.startswith(settings.MEDIA_URL):
+        path = os.path.join(settings.MEDIA_ROOT, *url[len(settings.MEDIA_URL):].split('/'))
+    if not path or not os.path.exists(path):
+        return None
+    try:
+        with Image.open(path) as img:
+            out = io.BytesIO()
+            img.convert('RGBA' if img.mode in ('RGBA', 'LA', 'P') else 'RGB').save(out, 'PNG')
+            out.seek(0)
+            return out
+    except Exception as exc:
+        logger.warning(f"Slide picture {url} could not be read: {exc}")
+        return None
+
+
+def _add_picture_fit(slide, stream, left, top, max_w, max_h):
+    """Adds a picture scaled to fit the box, centred in it."""
+    from PIL import Image
+    with Image.open(stream) as img:
+        w, h = img.size
+    stream.seek(0)
+    scale = min(max_w / w, max_h / h)
+    pw, ph = int(w * scale), int(h * scale)
+    slide.shapes.add_picture(stream, left + (max_w - pw) // 2, top + (max_h - ph) // 2, pw, ph)
+
+
+def _teaching_card(slide, left, top, width, height, label, text, fill, accent):
+    add_card_shape(slide, left, top, width, height, fill_color=fill, border_color=accent, border_width=1.5)
+    box = slide.shapes.add_textbox(left + Inches(0.15), top + Inches(0.08), width - Inches(0.3), height - Inches(0.16))
+    tf = box.text_frame
+    tf.word_wrap = True
+    head = tf.paragraphs[0]
+    head.text = label.upper()
+    head.font.size = Pt(10)
+    head.font.bold = True
+    head.font.color.rgb = accent
+    body = tf.add_paragraph()
+    body.text = str(text or '')
+    body.font.size = Pt(12)
+    body.font.color.rgb = SLATE_TEXT
+    body.space_before = Pt(4)
+
+
+def _render_teaching_point_slide(prs, blank_layout, s_data, day_num, lesson_title):
+    """One key point: explanation, example, class activity, question, picture and teacher tip."""
+    t = s_data.get('teaching') or {}
+    slide = prs.slides.add_slide(blank_layout)
+    add_standard_header(slide, s_data.get("badge", "KEY POINT"), s_data.get("title", ""), day_num)
+    add_standard_footer(slide, day_num, lesson_title)
+
+    box = slide.shapes.add_textbox(Inches(0.8), Inches(1.45), Inches(7.4), Inches(1.35))
+    tf = box.text_frame
+    tf.word_wrap = True
+    tf.paragraphs[0].text = str(t.get('explanation', ''))
+    tf.paragraphs[0].font.size = Pt(15)
+    tf.paragraphs[0].font.color.rgb = SLATE_TEXT
+
+    _teaching_card(slide, Inches(0.8), Inches(2.9), Inches(7.4), Inches(1.3), "Example", t.get('example'),
+                   LIGHT_GOLD, RGBColor(184, 134, 11))
+    _teaching_card(slide, Inches(0.8), Inches(4.35), Inches(3.62), Inches(2.25), "Try it in class", t.get('activity'),
+                   TIPS_GREEN_BG, DARK_GREEN)
+    _teaching_card(slide, Inches(4.58), Inches(4.35), Inches(3.62), Inches(2.25), "Ask the class", t.get('question'),
+                   RGBColor(239, 246, 255), RGBColor(29, 78, 216))
+
+    stream = _slide_picture_stream(s_data.get('image_url'))
+    if stream:
+        _add_picture_fit(slide, stream, Inches(8.55), Inches(1.45), Inches(4.0), Inches(2.75))
+    _teaching_card(slide, Inches(8.55), Inches(4.35), Inches(4.0), Inches(2.25), "Teacher tip", t.get('teacher_tip'),
+                   RGBColor(245, 243, 255), RGBColor(109, 40, 217))
+    return slide
+
+
+def _teacher_notes(s_data):
+    """Speaker notes for the teacher: what to say, the tip, and quiz answers."""
+    parts = []
+    t = s_data.get('teaching') or {}
+    if t.get('teacher_tip'):
+        parts.append(f"TEACHER TIP: {t['teacher_tip']}")
+    if t.get('activity'):
+        parts.append(f"CLASS ACTIVITY: {t['activity']}")
+    if t.get('question'):
+        parts.append(f"ASK THE CLASS: {t['question']}")
+    for i, q in enumerate(s_data.get('questions') or [], start=1):
+        if isinstance(q, dict):
+            options = q.get('options') or []
+            answer = q.get('correct_answer')
+            correct = options[answer] if isinstance(answer, int) and 0 <= answer < len(options) else q.get('correct', '')
+            parts.append(f"Q{i} ANSWER: {correct}. {q.get('explanation', '')}".strip())
+    say = s_data.get('speaker_notes') or s_data.get('narration') or ''
+    if say:
+        parts.append(f"WHAT TO SAY: {say}")
+    return "\n\n".join(parts)
+
+
 def build_lesson_presentation(data, lesson):
     """
     Assembles the multi-slide teacher lecture presentation in widescreen 16:9 format
@@ -1394,6 +1501,8 @@ def build_lesson_presentation(data, lesson):
 
             if is_topic_deck:
                 _render_academic_slide(prs, blank_layout, s, day_num, lesson_title)
+            elif s.get("teaching"):
+                _render_teaching_point_slide(prs, blank_layout, s, day_num, lesson_title)
             elif stype == "cover" or idx == 1:
                 _render_cover_slide(prs, blank_layout, s, day_num, lesson_title)
             elif stype == "overview" or "roadmap" in stitle or "objective" in stitle:
@@ -1418,6 +1527,9 @@ def build_lesson_presentation(data, lesson):
                 _render_verification_slide(prs, blank_layout, s, day_num, lesson_title)
             else:
                 _render_academic_slide(prs, blank_layout, s, day_num, lesson_title)
+            notes = _teacher_notes(s)
+            if notes and len(prs.slides):
+                prs.slides[-1].notes_slide.notes_text_frame.text = notes
         return prs
 
     # Fallback to legacy dictionary structure if slides_list not present
