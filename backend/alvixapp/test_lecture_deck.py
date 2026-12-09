@@ -819,3 +819,98 @@ class DeployRepairTests(TestCase):
         day1.refresh_from_db()
         self.assertTrue(day1.is_completed)
         self.assertEqual(day1.watch_time_seconds, 120)
+
+
+class AdminModulesMatchStudentCourseTests(TestCase):
+    """The admin's modules of a tier are exactly what students of that tier study."""
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser('boss', 'boss@example.com', 'x')
+
+    def strip_module_number(self, title):
+        import re
+        return re.sub(r'^Module\s*\d+\s*:\s*', '', title)
+
+    def test_admin_modules_are_the_students_topics_and_lectures(self):
+        for title in ('Mobile Application Development', 'Graphical designing', 'Python Programming', 'Cooking Basics'):
+            course = make_course(title)
+            for level in CourseLevel.objects.filter(parent_course=course):
+                student = User.objects.create_user(f's{level.pk}', password='x')
+                with no_gemini():
+                    fetch_and_enroll_student_in_level(student, level)
+                admin_client, student_client = self.client_class(), self.client_class()
+                admin_client.force_login(self.admin)
+                student_client.force_login(student)
+                with no_gemini():
+                    admin = admin_client.get(f'/api/v1/admin-courses/levels/{level.slug}/').json()
+                    mine = student_client.get('/api/v1/learning/course-content/').json()
+
+                student_lectures = [l['title'] for l in mine['lessons']]
+                admin_lectures = [l['title'] for m in admin['modules'] for l in m['lessons']]
+                self.assertEqual(admin_lectures, student_lectures, (title, level.level))
+                admin_topics = [self.strip_module_number(m['title']) for m in admin['modules']]
+                student_topics = [t['title'] for t in mine['content_topics']]
+                self.assertEqual(admin_topics, [t for t in student_topics if t in admin_topics], (title, level.level))
+                self.assertEqual(len(admin_topics), len(set(admin_topics)))  # no duplicate modules
+                # Each day in the admin list names the module (topic) it belongs to.
+                for day in admin['daily_lessons']:
+                    owner = next(m for m in admin['modules'] if day['title'] in [l['title'] for l in m['lessons']])
+                    self.assertEqual(day['module_title'], owner['title'])
+                # The student's course is the tier they chose.
+                self.assertEqual(mine['active_course']['level'], level.level)
+
+    def test_course_page_lists_each_tiers_modules_once_and_in_order(self):
+        course = make_course('Data Analytics')
+        client = self.client_class()
+        client.force_login(self.admin)
+        with no_gemini():
+            data = client.get(f'/api/v1/admin-courses/courses/{course.slug}/').json()
+        self.assertEqual(len(data['course_tiers']), 3)
+        for tier in data['course_tiers']:
+            module_lectures = [l['title'] for m in tier['modules'] for l in m['lessons']]
+            level = CourseLevel.objects.get(parent_course=course, level=tier['level'])
+            self.assertEqual(module_lectures, list(DailyLesson.objects.filter(
+                course_level=level, generated_course__isnull=True).order_by('day_number').values_list('title', flat=True)))
+            titles = [m['title'] for m in tier['modules']]
+            self.assertEqual(len(titles), len(set(titles)), tier)
+            numbers = [int(t.split(':')[0].replace('Module', '').strip()) for t in titles]
+            self.assertEqual(numbers, sorted(numbers))
+
+    def test_generating_twice_never_duplicates_modules(self):
+        from .deep_curriculum_service import generate_deep_university_curriculum
+        from .models import CourseModule, PresentationSlide
+        course = make_course('Data Analytics')
+        level = CourseLevel.objects.get(parent_course=course, level='Beginner')
+        count = CourseModule.objects.filter(course_level=level).count()
+        self.assertGreater(count, 0)
+        # The situation that used to add a second set: modules exist, curriculum slides missing.
+        PresentationSlide.objects.filter(course_level=level, daily_lesson__isnull=True).delete()
+        generate_deep_university_curriculum(level, force=False, use_ai=False)
+        generate_deep_university_curriculum(level, force=False, use_ai=False)
+        generate_deep_university_curriculum(level, force=True, use_ai=False)
+        self.assertEqual(CourseModule.objects.filter(course_level=level).count(), count)
+
+    def test_migration_removes_existing_duplicates(self):
+        import importlib
+        from django.apps import apps
+        from .models import CourseModule
+        course = make_course('Data Analytics')
+        level = CourseLevel.objects.get(parent_course=course, level='Beginner')
+        originals = list(CourseModule.objects.filter(course_level=level).order_by('order'))
+        for module in originals:  # a second copy of every module, as the race produced
+            CourseModule.objects.create(course_level=level, admin_course=course, order=module.order, title=module.title)
+        migration = importlib.import_module('alvixapp.migrations.0019_remove_duplicate_course_modules')
+        migration.remove_duplicates(apps, None)
+        kept = list(CourseModule.objects.filter(course_level=level).order_by('order'))
+        self.assertEqual([m.pk for m in kept], [m.pk for m in originals])
+
+    def test_new_plan_rebuilds_modules_to_match(self):
+        from .models import CourseModule
+        course = make_course('Graphical designing')
+        level = CourseLevel.objects.get(parent_course=course, level='Advanced')
+        CourseModule.objects.filter(course_level=level).update(title='Old module')
+        DailyLesson.objects.filter(course_level=level, generated_course__isnull=True).update(title='Old lecture')
+        with no_gemini():
+            create_course_tiers_and_curriculum(course)
+        titles = set(CourseModule.objects.filter(course_level=level).values_list('title', flat=True))
+        self.assertNotIn('Old module', titles)

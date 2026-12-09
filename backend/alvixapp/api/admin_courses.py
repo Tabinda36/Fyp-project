@@ -243,7 +243,7 @@ class CourseDetailView(AdminAPIView):
         tiers = []
         for tier in c['course_tiers']:
             modules = []
-            for module in tier.academic_modules.all():
+            for module in tier.academic_modules.order_by('order', 'id'):
                 row = _module(module)
                 row['lessons'] = [
                     _academic_lesson(

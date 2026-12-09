@@ -22,7 +22,7 @@ from .ppt_generator import enrich_lecture_with_narrations
 
 # Bump when the rules that build tier content change: tiers built by an older version are rebuilt
 # (see `rebuild_tier_content --stale-only`, run in the background on every deploy).
-CURRICULUM_VERSION = 2
+CURRICULUM_VERSION = 3
 
 logger = logging.getLogger(__name__)
 
@@ -143,8 +143,9 @@ def write_level_plan(course_level, lesson_plan, force=False):
         LessonTask.objects.bulk_create(task_creates)
     if task_updates:
         LessonTask.objects.bulk_update(task_updates, ['assignment_question', 'assignment_data', 'quiz_data'])
-    DailyLesson.objects.filter(course_level=course_level, generated_course__isnull=True,
-                               day_number__gt=len(lesson_plan)).delete()
+    dropped, _ = DailyLesson.objects.filter(course_level=course_level, generated_course__isnull=True,
+                                            day_number__gt=len(lesson_plan)).delete()
+    return bool(new_lessons or changed or duplicates or dropped)
 
 
 def create_course_tiers_and_curriculum(admin_course, force=False, use_ai=False):
@@ -222,7 +223,7 @@ def create_course_tiers_and_curriculum(admin_course, force=False, use_ai=False):
         level_obj.save()
 
         # Exactly one admin (canonical) lesson, assignment and quiz per day of the plan.
-        write_level_plan(level_obj, lesson_plan, force=force)
+        lessons_changed = write_level_plan(level_obj, lesson_plan, force=force)
 
         # Clean up any canonical lessons beyond total_days
         DailyLesson.objects.filter(
@@ -234,7 +235,9 @@ def create_course_tiers_and_curriculum(admin_course, force=False, use_ai=False):
         # Ensure deep academic hierarchy (Modules, Lessons, 20+ Slides)
         try:
             from .deep_curriculum_service import generate_deep_university_curriculum
-            generate_deep_university_curriculum(level_obj, force=force or topics_changed, use_ai=False)
+            # The admin's modules mirror the lectures: rebuild them whenever the lectures changed.
+            generate_deep_university_curriculum(level_obj, force=force or topics_changed or lessons_changed,
+                                                use_ai=False)
         except Exception as e:
             logger.warning(f"Deep curriculum generation deferred: {e}")
 

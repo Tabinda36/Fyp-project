@@ -88,3 +88,7 @@ All modules are in `alvixapp/`. SDK: `google-genai` (`genai.Client(api_key=...).
   - `write_level_plan` and the curriculum builder use bulk queries: about 134 queries for a whole course instead of 524.
   - Tier rebuilds build modules without a second Gemini call.
   - Background slide preparation handles day 1 of every tier first, 4 lessons at a time on PostgreSQL and one at a time on SQLite.
+
+## Admin modules = the students' course
+- A tier's modules are built from its real lectures (`deep_curriculum_service.tier_lecture_groups`): one module per topic, in the tier's topic order. A module's lessons are that topic's day lectures, with exactly the titles and days students see. Day lessons link to their module lesson by title. Whenever a tier's lectures change, `create_course_tiers_and_curriculum` regenerates its modules (`write_level_plan` reports changes).
+- `generate_deep_university_curriculum` locks the tier row and always replaces its modules and curriculum slides, never adding to them. Two generations running at once used to leave a second set. Migration `0019` deletes the extra copies already saved, keeping the first module per tier position, and `CURRICULUM_VERSION` 3 rebuilds every tier's modules from its lectures on deploy.

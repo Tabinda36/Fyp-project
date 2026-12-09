@@ -16,6 +16,7 @@ Generates:
 - 15 to 30+ slide top-university lecture PPT decks with detailed speaker notes & ASCII architecture
 """
 
+import html as html_lib
 import json
 import logging
 import re
@@ -246,6 +247,24 @@ Strictly return a valid JSON object matching this schema without markdown code b
 # 3. EXHAUSTIVE ACADEMIC TEMPLATE ENGINE (Resilient Domain Synthesizer)
 # ==============================================================================
 
+def tier_lecture_groups(course_level):
+    """[(topic title, [lecture titles in day order])]: the tier's admin lessons grouped by the
+    topic each belongs to ("Topic: ..." in its text), in the order of the tier's topics."""
+    from .lecture_deck import lesson_topic_name
+    lessons = list(DailyLesson.objects.filter(course_level=course_level, generated_course__isnull=True)
+                   .order_by('day_number').values_list('title', 'content'))
+    if not lessons:
+        return []
+    order = [str(t.get('title', '')).strip() for t in course_level.content_topics or [] if t.get('title')]
+    groups = {}
+    for title, content in lessons:
+        named = re.search(r'Topic:\s*([^<\n]+)', content or '')
+        topic = html_lib.unescape(named.group(1)).strip() if named else lesson_topic_name(title)
+        groups.setdefault(topic, []).append(title)
+    ranked = sorted(groups.items(), key=lambda kv: order.index(kv[0]) if kv[0] in order else len(order))
+    return ranked
+
+
 def generate_academic_engine_curriculum(course_level):
     """
     Builds an exhaustive, university-aligned curriculum with 4-5 modules,
@@ -363,7 +382,23 @@ def generate_academic_engine_curriculum(course_level):
     # curriculum runs), so the three tiers never share modules, lessons or slides. The fixed
     # module list above is only for a level that has no topics yet.
     level_topics = [t for t in (course_level.content_topics or []) if t.get('title') and t.get('bullets')]
-    if len(level_topics) >= 3:
+    groups = tier_lecture_groups(course_level)
+    if groups:
+        # Exactly what students get: one module per topic, whose lessons are that topic's
+        # lectures (same titles, same days).
+        module_configs = [
+            {
+                'order': idx,
+                'title': f"Module {idx}: {topic_title}",
+                'desc': (f"{topic_title} in {course_title}, taught to the {benchmark_config['university']} "
+                         f"{level_name} standard. Lectures: " + "; ".join(lectures) + "."),
+                'hours': 2 * len(lectures),
+                'lessons': [(lecture, f"{lecture} — part of {topic_title} ({level_name} level).")
+                            for lecture in lectures],
+            }
+            for idx, (topic_title, lectures) in enumerate(groups, start=1)
+        ]
+    elif len(level_topics) >= 3:
         module_configs = [
             {
                 'order': idx,
@@ -384,7 +419,8 @@ def generate_academic_engine_curriculum(course_level):
     for m_idx, m_info in enumerate(module_configs, start=1):
         m_lessons = []
         for l_idx, (l_title, l_summary) in enumerate(m_info['lessons'], start=1):
-            full_title = f"{course_title}: {l_title}"
+            # A lecture keeps its exact title ("Day N: ..."), the same one students see.
+            full_title = l_title if re.match(r'Day\s*\d+\s*:', l_title) else f"{course_title}: {l_title}"
 
             # Comprehensive Long-form Reading Material (Textbook Standard)
             reading_html = f"""
@@ -682,8 +718,15 @@ def link_day_lessons_to_modules(course_level):
         return
     seen = {}
     changed = []
+    by_title = {academic.title: (module, academic) for module in modules for academic in module.lessons.all()}
     for lesson in DailyLesson.objects.filter(course_level=course_level, generated_course__isnull=True
                                              ).order_by('day_number'):
+        if lesson.title in by_title:  # the module lesson built from this very lecture
+            module, pick = by_title[lesson.title]
+            if lesson.module_id != module.id or lesson.academic_lesson_id != pick.id:
+                lesson.module, lesson.academic_lesson = module, pick
+                changed.append(lesson)
+            continue
         topic = lesson_topic_name(lesson.title).lower()
         module = next((m for m in modules if topic and topic in m.title.lower()), None)
         if module is None:
@@ -707,31 +750,26 @@ def generate_deep_university_curriculum(course_level, force=False, use_ai=True):
     are deeply populated in the database.
     Also synchronizes canonical DailyLessons for seamless student compatibility.
     """
-    # Check if already generated
-    has_modules = CourseModule.objects.filter(course_level=course_level).exists()
     # Only the tier's own curriculum slides: lesson decks and students' copies (daily_lesson set)
     # are not part of it, and must survive a regeneration.
     template_slides = PresentationSlide.objects.filter(course_level=course_level, daily_lesson__isnull=True)
-    has_slides = template_slides.exists()
+    with transaction.atomic():
+        # One generation per tier at a time: two at once (e.g. a deploy-time rebuild and an admin
+        # opening the tier page) used to add a second set of modules.
+        CourseLevel.objects.select_for_update().filter(pk=course_level.pk).first()
+        has_modules = CourseModule.objects.filter(course_level=course_level).exists()
+        if has_modules and template_slides.exists() and not force:
+            logger.info(f"Curriculum already deeply generated for {course_level.title}.")
+            return course_level
 
-    if has_modules and has_slides and not force:
-        logger.info(f"Curriculum already deeply generated for {course_level.title}.")
-        return course_level
-
-    logger.info(f"Generating deep university curriculum for {course_level.title} [{course_level.level}]...")
-
-    curriculum_data = None
-    if use_ai:
-        curriculum_data = generate_curriculum_with_gemini(course_level)
-
-    if not curriculum_data:
+        logger.info(f"Generating deep university curriculum for {course_level.title} [{course_level.level}]...")
+        # Modules always mirror the tier's real lectures (what students get), so they are built
+        # from them; `use_ai` is kept for callers but no longer changes the modules.
         curriculum_data = generate_academic_engine_curriculum(course_level)
 
-    with transaction.atomic():
-        # Clear existing deep models if force
-        if force:
-            CourseModule.objects.filter(course_level=course_level).delete()
-            template_slides.delete()
+        # Replace, never add: whatever was there before goes.
+        CourseModule.objects.filter(course_level=course_level).delete()
+        template_slides.delete()
 
         # 1. Modules, academic lessons and curriculum slides, in bulk (one query per table).
         module_items = curriculum_data.get('modules', [])
